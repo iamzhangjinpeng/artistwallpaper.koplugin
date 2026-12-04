@@ -72,6 +72,14 @@ test("no plugin file calls nonexistent util.joinPath (KOReader puts joinPath on 
     end
 end)
 
+test("main.lua uses gettext instead of _ so for-loop _ never shadows gettext", function()
+    local f = io.open(ROOT .. "main.lua", "rb")
+    local src = f and f:read("*a") or ""
+    if f then f:close() end
+    assert_false(src:find("local%s+_%s*=%s*require") ~= nil, "main.lua must bind gettext to `gettext`, not `_`")
+    assert_false(src:find("%f[%w_]_%(") ~= nil, "main.lua must not call _(...)")
+end)
+
 print("=== 2. HTTP & JSON helpers ===")
 test("url_encode encodes UTF-8 Chinese and spaces", function()
     assert_eq(Http.url_encode("周杰伦"), "%E5%91%A8%E6%9D%B0%E4%BC%A6")

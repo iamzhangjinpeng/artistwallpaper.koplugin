@@ -22,7 +22,7 @@ local logger          = require("logger")
 local util            = require("util")
 local ffiutil         = require("ffi/util")
 local time            = require("ui/time")
-local _               = require("gettext")
+local gettext         = require("gettext")
 
 local has_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
 if not has_lfs then
@@ -87,18 +87,18 @@ local function show_toast(text, timeout)
 end
 
 local function error_to_zh(reason)
-    if reason == "not_found" then return _("未找到该歌手的有效歌曲")
-    elseif reason == "timeout" then return _("网络请求超时，请稍后重试")
-    elseif reason == "network_error" then return _("网络连接失败，请检查 Wi-Fi")
-    elseif reason == "empty_query" then return _("歌手名不能为空")
-    elseif reason == "already_exists" then return _("该歌手已在列表中")
-    elseif reason == "no_artists" then return _("尚未添加任何歌手，请先添加歌手")
-    elseif reason == "invalid_host" then return _("目标地址不受信任")
-    elseif reason == "file_too_large" then return _("封面图片体积过大")
+    if reason == "not_found" then return gettext("未找到该歌手的有效歌曲")
+    elseif reason == "timeout" then return gettext("网络请求超时，请稍后重试")
+    elseif reason == "network_error" then return gettext("网络连接失败，请检查 Wi-Fi")
+    elseif reason == "empty_query" then return gettext("歌手名不能为空")
+    elseif reason == "already_exists" then return gettext("该歌手已在列表中")
+    elseif reason == "no_artists" then return gettext("尚未添加任何歌手，请先添加歌手")
+    elseif reason == "invalid_host" then return gettext("目标地址不受信任")
+    elseif reason == "file_too_large" then return gettext("封面图片体积过大")
     elseif type(reason) == "string" and reason:match("^http_") then
-        return _("接口返回异常 (HTTP ") .. reason:sub(6) .. ")"
+        return gettext("接口返回异常 (HTTP ") .. reason:sub(6) .. ")"
     end
-    return _("操作失败：") .. tostring(reason or "unknown")
+    return gettext("操作失败：") .. tostring(reason or "unknown")
 end
 
 local function label_without_hint(list, value)
@@ -339,13 +339,13 @@ function ArtistWallpaper:onDispatcherRegisterActions()
     Dispatcher:registerAction("artistwallpaper_generate", {
         category = "none",
         event = "ArtistWallpaperGenerate",
-        title = _("生成乐队歌词壁纸"),
+        title = gettext("生成乐队歌词壁纸"),
         general = true,
     })
     Dispatcher:registerAction("artistwallpaper_preview", {
         category = "none",
         event = "ArtistWallpaperPreview",
-        title = _("预览当前乐队歌词壁纸"),
+        title = gettext("预览当前乐队歌词壁纸"),
         general = true,
     })
 end
@@ -446,13 +446,13 @@ end
 function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec, on_cancel, silent)
     if self._busy then
         if not silent then
-            show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
+            show_toast(gettext("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         end
         return false
     end
     if not is_network_available() then
         if not silent then
-            show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+            show_toast(gettext("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
         end
         return false
     end
@@ -506,7 +506,7 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
         self._busy = false
         self:_dismiss_loading()
         if not silent then
-            show_toast(_("无法启动后台网络任务，请稍后重试"), 3)
+            show_toast(gettext("无法启动后台网络任务，请稍后重试"), 3)
         end
         return false
     end
@@ -577,7 +577,7 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
         local cb_ok, cb_err = pcall(on_done, parsed)
         if not cb_ok then
             logger.warn("artistwallpaper: 结果回调异常", tostring(cb_err))
-            show_toast(_("处理结果时出现异常"), 3)
+            show_toast(gettext("处理结果时出现异常"), 3)
         end
     end
 
@@ -672,20 +672,20 @@ end
 function ArtistWallpaper:showAddArtistDialog()
     local dialog
     dialog = InputDialog:new{
-        title = _("添加乐队 / 歌手"),
+        title = gettext("添加乐队 / 歌手"),
         input = "",
-        input_hint = _("输入乐队或歌手名称（如：声音玩具、赵雷、万能青年旅店）"),
+        input_hint = gettext("输入乐队或歌手名称（如：声音玩具、赵雷、万能青年旅店）"),
         buttons = {
             {
                 {
-                    text = _("取消"),
+                    text = gettext("取消"),
                     id = "close",
                     callback = function()
                         UIManager:close(dialog)
                     end,
                 },
                 {
-                    text = _("校验并添加"),
+                    text = gettext("校验并添加"),
                     is_enter_default = true,
                     callback = function()
                         local ok, err = pcall(function()
@@ -693,14 +693,14 @@ function ArtistWallpaper:showAddArtistDialog()
                             local name = raw_name:match("^%s*(.-)%s*$") or ""
                             UIManager:close(dialog)
                             if name == "" then
-                                show_toast(_("请输入有效的歌手名称"), 2)
+                                show_toast(gettext("请输入有效的歌手名称"), 2)
                                 return
                             end
                             self:_validate_and_add_artist(name)
                         end)
                         if not ok then
                             logger.err("artistwallpaper: 添加歌手异常", tostring(err))
-                            show_toast(_("添加歌手时发生异常：") .. tostring(err), 4)
+                            show_toast(gettext("添加歌手时发生异常：") .. tostring(err), 4)
                         end
                     end,
                 },
@@ -714,7 +714,7 @@ end
 function ArtistWallpaper:_validate_and_add_artist(artist_name)
     local store = Config.load_artists_store()
     if Config.find_artist(store, artist_name) then
-        show_toast(_("该歌手已在列表中：") .. artist_name, 3)
+        show_toast(gettext("该歌手已在列表中：") .. artist_name, 3)
         return
     end
 
@@ -722,7 +722,7 @@ function ArtistWallpaper:_validate_and_add_artist(artist_name)
     local http_timeout = Config.get("http_timeout")
 
     self:_run_async(
-        _("正在通过 iTunes 校验歌手：") .. artist_name .. "…",
+        gettext("正在通过 iTunes 校验歌手：") .. artist_name .. "…",
         function()
             local ITunes = dofile(PLUGIN_DIR .. "api/itunes.lua")
             local res = ITunes.validate_artist(artist_name, {
@@ -734,9 +734,9 @@ function ArtistWallpaper:_validate_and_add_artist(artist_name)
         function(res)
             if not res.ok then
                 if res.reason == "not_found" then
-                    show_toast(_("添加失败：未找到该歌手的有效歌曲"), 4)
+                    show_toast(gettext("添加失败：未找到该歌手的有效歌曲"), 4)
                 else
-                    show_toast(_("添加失败：") .. error_to_zh(res.reason), 4)
+                    show_toast(gettext("添加失败：") .. error_to_zh(res.reason), 4)
                 end
                 return
             end
@@ -751,14 +751,14 @@ function ArtistWallpaper:_validate_and_add_artist(artist_name)
                 tracks_cached_at = os.time(),
             })
             if not added then
-                show_toast(_("添加失败：") .. error_to_zh(err), 3)
+                show_toast(gettext("添加失败：") .. error_to_zh(err), 3)
                 return
             end
 
             local display_name = res.artist_name or artist_name
             local count = tonumber(res.track_count) or #(res.tracks or {})
             show_toast(
-                string.format(_("添加成功：%s\n已匹配 %d 首热门单曲（区服：%s）"),
+                string.format(gettext("添加成功：%s\n已匹配 %d 首热门单曲（区服：%s）"),
                     display_name, count, tostring(res.country or default_country)),
                 3
             )
@@ -774,7 +774,7 @@ function ArtistWallpaper:_show_artist_actions(artist)
         info = info .. " (" .. artist.country .. ")"
     end
     if track_count > 0 then
-        info = info .. string.format(_(" · 已缓存 %d 首热门曲"), track_count)
+        info = info .. string.format(gettext(" · 已缓存 %d 首热门曲"), track_count)
     end
 
     dialog = ButtonDialog:new{
@@ -782,7 +782,7 @@ function ArtistWallpaper:_show_artist_actions(artist)
         buttons = {
             {
                 {
-                    text = _("为该歌手生成壁纸"),
+                    text = gettext("为该歌手生成壁纸"),
                     callback = function()
                         UIManager:close(dialog)
                         self:generateWallpaper(artist)
@@ -791,18 +791,18 @@ function ArtistWallpaper:_show_artist_actions(artist)
             },
             {
                 {
-                    text = _("删除该歌手"),
+                    text = gettext("删除该歌手"),
                     callback = function()
                         UIManager:close(dialog)
                         UIManager:show(ConfirmBox:new{
-                            text = string.format(_("确定要删除歌手「%s」吗？"), artist.artist_name),
-                            ok_text = _("删除"),
+                            text = string.format(gettext("确定要删除歌手「%s」吗？"), artist.artist_name),
+                            ok_text = gettext("删除"),
                             ok_callback = function()
                                 local removed, err = Config.remove_artist(artist.artist_name, artist.artist_id)
                                 if removed then
-                                    show_toast(_("已删除歌手：") .. artist.artist_name, 2)
+                                    show_toast(gettext("已删除歌手：") .. artist.artist_name, 2)
                                 else
-                                    show_toast(_("删除失败：") .. error_to_zh(err), 3)
+                                    show_toast(gettext("删除失败：") .. error_to_zh(err), 3)
                                 end
                             end,
                         })
@@ -811,7 +811,7 @@ function ArtistWallpaper:_show_artist_actions(artist)
             },
             {
                 {
-                    text = _("取消"),
+                    text = gettext("取消"),
                     callback = function()
                         UIManager:close(dialog)
                     end,
@@ -840,13 +840,13 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
     -- advances the round-robin index in artists.json.
     if self._busy then
         if not silent then
-            show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
+            show_toast(gettext("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         end
         return
     end
     if not is_network_available() then
         if not silent then
-            show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+            show_toast(gettext("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
         end
         return
     end
@@ -857,8 +857,8 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
         if not picked then
             if not silent then
                 UIManager:show(ConfirmBox:new{
-                    text = _("尚未添加任何乐队/歌手，是否现在添加？"),
-                    ok_text = _("去添加"),
+                    text = gettext("尚未添加任何乐队/歌手，是否现在添加？"),
+                    ok_text = gettext("去添加"),
                     ok_callback = function()
                         self:showAddArtistDialog()
                     end,
@@ -889,7 +889,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
     local cover_path = Config.join_path(cover_dir, string.format("cover_%d_%d.img", now, seed_salt))
 
     self:_run_async(
-        silent and nil or string.format(_("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
+        silent and nil or string.format(gettext("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
         function()
             math.randomseed(os.time() + seed_salt * 131 + (tonumber(artist.artist_id) or 0) % 997)
             local ITunes = dofile(PLUGIN_DIR .. "api/itunes.lua")
@@ -954,7 +954,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
                     logger.warn("artistwallpaper: 每日自动更新失败", tostring(res.reason))
                     self:_schedule_auto_retry(retry_attempt)
                 elseif not silent then
-                    show_toast(_("生成失败：") .. error_to_zh(res.reason), 4)
+                    show_toast(gettext("生成失败：") .. error_to_zh(res.reason), 4)
                 end
                 return
             end
@@ -1002,7 +1002,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
                 if is_auto then
                     logger.warn("artistwallpaper: 每日自动合成失败", tostring(composed_or_err))
                 elseif not silent then
-                    show_toast(_("壁纸合成失败：") .. tostring(composed_or_err), 4)
+                    show_toast(gettext("壁纸合成失败：") .. tostring(composed_or_err), 4)
                 end
                 return
             end
@@ -1033,9 +1033,9 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
                 return
             end
 
-            local status_suffix = applied_screensaver and _("（已设为屏保）") or _("（已保存）")
+            local status_suffix = applied_screensaver and gettext("（已设为屏保）") or gettext("（已保存）")
             if not res.lyrics_text or res.lyrics_text == "" then
-                status_suffix = status_suffix .. _(" · 未匹配到歌词，已使用封面版式")
+                status_suffix = status_suffix .. gettext(" · 未匹配到歌词，已使用封面版式")
             end
 
             if Config.get("auto_preview") then
@@ -1084,13 +1084,13 @@ end
 
 function ArtistWallpaper:_open_image_preview(png_path, title_text)
     if not file_exists(png_path) then
-        show_toast(_("尚未生成任何壁纸，请先生成一张"), 3)
+        show_toast(gettext("尚未生成任何壁纸，请先生成一张"), 3)
         return
     end
     local ok, ImageViewer = pcall(require, "ui/widget/imageviewer")
     local rok, RenderImage = pcall(require, "ui/renderimage")
     if not ok or not ImageViewer or not rok or not RenderImage then
-        show_toast(_("壁纸已保存至：") .. png_path, 4)
+        show_toast(gettext("壁纸已保存至：") .. png_path, 4)
         return
     end
     local img
@@ -1100,7 +1100,7 @@ function ArtistWallpaper:_open_image_preview(png_path, title_text)
         local viewer = ImageViewer:new{
             image = img,
             image_disposable = true,
-            title_text = title_text or _("乐队歌词壁纸预览"),
+            title_text = title_text or gettext("乐队歌词壁纸预览"),
             with_title_bar = true,
             fullscreen = true,
         }
@@ -1110,26 +1110,26 @@ function ArtistWallpaper:_open_image_preview(png_path, title_text)
     if img then img:free() end
     if not shown then
         logger.warn("artistwallpaper: 预览打开失败", tostring(err))
-        show_toast(_("无法打开图片预览，壁纸已保存至：") .. png_path, 4)
+        show_toast(gettext("无法打开图片预览，壁纸已保存至：") .. png_path, 4)
     end
 end
 
 function ArtistWallpaper:previewLatestWallpaper()
     local png = Config.get_latest_wallpaper_path()
     local saved = load_last_render_meta()
-    local title = saved and saved.meta and Layout.attribution_text(saved.meta) or _("乐队歌词壁纸")
+    local title = saved and saved.meta and Layout.attribution_text(saved.meta) or gettext("乐队歌词壁纸")
     self:_open_image_preview(png, title)
 end
 
 function ArtistWallpaper:applyLatestAsScreensaver()
     local png = Config.get_latest_wallpaper_path()
     if not file_exists(png) then
-        show_toast(_("尚未生成壁纸，请先生成一张壁纸"), 3)
+        show_toast(gettext("尚未生成壁纸，请先生成一张壁纸"), 3)
         return
     end
     Config.set("overwrite_screensaver", true)
     self:_ensure_screensaver_settings(true)
-    show_toast(_("已将当前乐队歌词壁纸设为 KOReader 屏保"), 3)
+    show_toast(gettext("已将当前乐队歌词壁纸设为 KOReader 屏保"), 3)
 end
 
 ----------------------------------------------------------------------
@@ -1139,26 +1139,26 @@ end
 local function show_update_restart(message)
     if update_needs_restart == "restore_error" then
         UIManager:show(InfoMessage:new{
-            text = _("旧版自动恢复失败，请通过 USB 将备份目录改回 artistwallpaper.koplugin：\n")
+            text = gettext("旧版自动恢复失败，请通过 USB 将备份目录改回 artistwallpaper.koplugin：\n")
                 .. tostring(update_recovery_path or ""),
         })
     elseif update_needs_restart == "sync_error" then
-        UIManager:askForRestart(_("新版文件已替换，但磁盘写入未能确认。旧版备份已保留，请重启 KOReader 后检查。"))
+        UIManager:askForRestart(gettext("新版文件已替换，但磁盘写入未能确认。旧版备份已保留，请重启 KOReader 后检查。"))
     else
-        UIManager:askForRestart(message or _("乐队歌词壁纸已安装新版，重启 KOReader 后生效。"))
+        UIManager:askForRestart(message or gettext("乐队歌词壁纸已安装新版，重启 KOReader 后生效。"))
     end
 end
 
 local function update_error_zh(status)
-    if status == "missing_asset" then return _("正式版缺少安装 ZIP")
-    elseif status == "bad_release" then return _("无法验证发布信息")
-    elseif status == "redirect_error" then return _("下载跳转地址不受信任")
-    elseif status == "too_large" then return _("更新数据超过大小上限")
-    elseif status == "bad_digest" then return _("安装包 SHA-256 校验失败")
-    elseif status == "bad_zip" then return _("安装包内容无效或损坏")
-    elseif status == "write_error" then return _("无法写入更新文件")
-    elseif status == "backup_pending" then return _("旧版备份仍在，请先确认当前版本运行正常，重启后再试。")
-    elseif status == "install_error" then return _("替换失败，旧版已保留")
+    if status == "missing_asset" then return gettext("正式版缺少安装 ZIP")
+    elseif status == "bad_release" then return gettext("无法验证发布信息")
+    elseif status == "redirect_error" then return gettext("下载跳转地址不受信任")
+    elseif status == "too_large" then return gettext("更新数据超过大小上限")
+    elseif status == "bad_digest" then return gettext("安装包 SHA-256 校验失败")
+    elseif status == "bad_zip" then return gettext("安装包内容无效或损坏")
+    elseif status == "write_error" then return gettext("无法写入更新文件")
+    elseif status == "backup_pending" then return gettext("旧版备份仍在，请先确认当前版本运行正常，重启后再试。")
+    elseif status == "install_error" then return gettext("替换失败，旧版已保留")
     end
     return error_to_zh(status)
 end
@@ -1177,20 +1177,20 @@ end
 function ArtistWallpaper:_install_plugin_update(Update, paths, release)
     if self._stopped or update_needs_restart then return end
     if self._busy then
-        show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
+        show_toast(gettext("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         return
     end
     if not is_network_available() then
-        show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+        show_toast(gettext("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
         return
     end
     local stage, err = Update.make_stage(paths)
     if not stage then
-        show_toast(_("安装失败：") .. update_error_zh(err), 4)
+        show_toast(gettext("安装失败：") .. update_error_zh(err), 4)
         return
     end
     local started = self:_run_async(
-        _("正在后台下载并校验插件更新…"),
+        gettext("正在后台下载并校验插件更新…"),
         function()
             local Upd = dofile(PLUGIN_DIR .. "update.lua")
             local st = Upd.prepare(stage, release)
@@ -1211,12 +1211,12 @@ function ArtistWallpaper:_install_plugin_update(Update, paths, release)
 
             if status == "installed" then
                 logger.info("artistwallpaper: 插件已更新到", release.version)
-                show_update_restart(_("乐队歌词壁纸已安装 ") .. release.version .. _("，重启 KOReader 后生效。"))
+                show_update_restart(gettext("乐队歌词壁纸已安装 ") .. release.version .. gettext("，重启 KOReader 后生效。"))
             elseif update_needs_restart then
                 show_update_restart()
             else
                 logger.warn("artistwallpaper: 插件更新失败", tostring(status))
-                show_toast(_("安装失败：") .. update_error_zh(status), 4)
+                show_toast(gettext("安装失败：") .. update_error_zh(status), 4)
             end
         end,
         UPDATE_TIMEOUT,
@@ -1236,25 +1236,25 @@ function ArtistWallpaper:checkPluginUpdate()
         return
     end
     if self._update_dialog then
-        show_toast(_("插件更新确认窗口已打开"), 2)
+        show_toast(gettext("插件更新确认窗口已打开"), 2)
         return
     end
 
     local loaded, Update = pcall(dofile, PLUGIN_DIR .. "update.lua")
     if not loaded or type(Update) ~= "table" then
         logger.warn("artistwallpaper: 无法加载更新模块", tostring(Update))
-        show_toast(_("无法加载更新模块"), 3)
+        show_toast(gettext("无法加载更新模块"), 3)
         return
     end
     local paths = Update.paths(self.path or PLUGIN_DIR)
     local current_version = self:_plugin_version()
     if not paths or not current_version then
-        show_toast(_("无法确定插件的安装目录或版本"), 3)
+        show_toast(gettext("无法确定插件的安装目录或版本"), 3)
         return
     end
 
     self:_run_async(
-        _("正在检查插件更新…"),
+        gettext("正在检查插件更新…"),
         function()
             local Upd = dofile(PLUGIN_DIR .. "update.lua")
             local st = Upd.check(current_version)
@@ -1265,14 +1265,14 @@ function ArtistWallpaper:checkPluginUpdate()
             local release = Update.parse_result(status)
             if release then
                 logger.info("artistwallpaper: 发现新版本", release.version, "当前", current_version)
-                local text = _("发现乐队歌词壁纸新版本 ") .. release.version
-                    .. "\n" .. _("当前版本 ") .. current_version
+                local text = gettext("发现乐队歌词壁纸新版本 ") .. release.version
+                    .. "\n" .. gettext("当前版本 ") .. current_version
                 if release.notes ~= "" then
                     text = text .. "\n\n" .. release.notes
                 end
                 self._update_dialog = ConfirmBox:new{
                     text = text,
-                    ok_text = _("下载安装"),
+                    ok_text = gettext("下载安装"),
                     ok_callback = function()
                         self._update_dialog = nil
                         self:_install_plugin_update(Update, paths, release)
@@ -1283,10 +1283,10 @@ function ArtistWallpaper:checkPluginUpdate()
                 }
                 UIManager:show(self._update_dialog)
             elseif status == "current" then
-                show_toast(_("乐队歌词壁纸已是最新版 v") .. current_version, 3)
+                show_toast(gettext("乐队歌词壁纸已是最新版 v") .. current_version, 3)
             else
                 logger.warn("artistwallpaper: 检查更新失败", tostring(status))
-                show_toast(_("检查更新失败：") .. update_error_zh(status), 4)
+                show_toast(gettext("检查更新失败：") .. update_error_zh(status), 4)
             end
         end,
         UPDATE_TIMEOUT
@@ -1301,47 +1301,47 @@ function ArtistWallpaper:_edit_output_dir()
     local current = Config.get_output_dir()
     local dialog
     dialog = InputDialog:new{
-        title = _("壁纸输出路径"),
+        title = gettext("壁纸输出路径"),
         input = current,
         input_hint = "/mnt/us/koreader/screenshots/artistwallpaper",
         buttons = {
             {
                 {
-                    text = _("取消"),
+                    text = gettext("取消"),
                     id = "close",
                     callback = function() UIManager:close(dialog) end,
                 },
                 {
-                    text = _("恢复默认"),
+                    text = gettext("恢复默认"),
                     callback = function()
                         UIManager:close(dialog)
                         Config.set("output_dir", Config.DEFAULTS.output_dir)
                         if Config.get("overwrite_screensaver") then
                             self:_ensure_screensaver_settings(false)
                         end
-                        show_toast(_("已恢复默认路径：\n") .. Config.DEFAULTS.output_dir, 3)
+                        show_toast(gettext("已恢复默认路径：\n") .. Config.DEFAULTS.output_dir, 3)
                     end,
                 },
                 {
-                    text = _("保存"),
+                    text = gettext("保存"),
                     is_enter_default = true,
                     callback = function()
                         local val = (dialog:getInputText() or ""):match("^%s*(.-)%s*$") or ""
                         UIManager:close(dialog)
                         if val == "" then
-                            show_toast(_("路径不能为空"), 2)
+                            show_toast(gettext("路径不能为空"), 2)
                             return
                         end
                         local made, merr = util.makePath(val)
                         if made == false then
-                            show_toast(_("无法创建目录：") .. tostring(merr or val), 3)
+                            show_toast(gettext("无法创建目录：") .. tostring(merr or val), 3)
                             return
                         end
                         Config.set("output_dir", val)
                         if Config.get("overwrite_screensaver") then
                             self:_ensure_screensaver_settings(false)
                         end
-                        show_toast(_("壁纸输出路径已更新：\n") .. val, 3)
+                        show_toast(gettext("壁纸输出路径已更新：\n") .. val, 3)
                     end,
                 },
             },
@@ -1359,36 +1359,36 @@ function ArtistWallpaper:_diagnostics_text()
         Config.get("last_auto_date"), file_exists(latest_png)
     )
     local lines = {
-        _("当前版本：v") .. tostring(self:_plugin_version() or "unknown"),
-        _("已添加乐队/歌手数：") .. tostring(#artists),
-        _("输出目录：") .. Config.get_output_dir(),
-        _("每天自动换一张：") .. (Config.get("auto_daily_update") and _("开") or _("关")),
-        _("今日更新状态：") .. (need_today and (_("待更新 (") .. today_str .. ")") or (_("已更新 (") .. today_str .. ")")),
-        _("自动覆盖屏保：") .. (Config.get("overwrite_screensaver") and _("开") or _("关")),
-        _("壁纸样式：") .. label_without_hint(Config.WALLPAPER_STYLES, Config.get("style"))
+        gettext("当前版本：v") .. tostring(self:_plugin_version() or "unknown"),
+        gettext("已添加乐队/歌手数：") .. tostring(#artists),
+        gettext("输出目录：") .. Config.get_output_dir(),
+        gettext("每天自动换一张：") .. (Config.get("auto_daily_update") and gettext("开") or gettext("关")),
+        gettext("今日更新状态：") .. (need_today and (gettext("待更新 (") .. today_str .. ")") or (gettext("已更新 (") .. today_str .. ")")),
+        gettext("自动覆盖屏保：") .. (Config.get("overwrite_screensaver") and gettext("开") or gettext("关")),
+        gettext("壁纸样式：") .. label_without_hint(Config.WALLPAPER_STYLES, Config.get("style"))
             .. " / " .. label_without_hint(Config.CONTRAST_MODES, Config.get("contrast")),
-        _("歌词行数偏好：") .. label_without_hint(Config.LYRIC_LINE_OPTIONS, Config.get("lyric_lines")),
-        _("歌词源策略：") .. label_without_hint(Config.LYRICS_SOURCE_OPTIONS, Config.get("lyrics_source_mode")),
-        _("默认区服：") .. tostring(Config.get("country")),
-        _("抽取方式：") .. label_without_hint(Config.PICK_MODES, Config.get("artist_pick_mode")),
-        _("网络状态：") .. (is_network_available() and _("已连接") or _("未连接")),
-        _("最近状态：") .. tostring(self._last_status or "-"),
+        gettext("歌词行数偏好：") .. label_without_hint(Config.LYRIC_LINE_OPTIONS, Config.get("lyric_lines")),
+        gettext("歌词源策略：") .. label_without_hint(Config.LYRICS_SOURCE_OPTIONS, Config.get("lyrics_source_mode")),
+        gettext("默认区服：") .. tostring(Config.get("country")),
+        gettext("抽取方式：") .. label_without_hint(Config.PICK_MODES, Config.get("artist_pick_mode")),
+        gettext("网络状态：") .. (is_network_available() and gettext("已连接") or gettext("未连接")),
+        gettext("最近状态：") .. tostring(self._last_status or "-"),
     }
     local attrs = has_lfs and lfs.attributes(latest_png)
     if attrs and attrs.mode == "file" then
-        lines[#lines + 1] = _("当前屏保图：") .. tostring(math.floor(attrs.size / 1024)) .. " KB"
+        lines[#lines + 1] = gettext("当前屏保图：") .. tostring(math.floor(attrs.size / 1024)) .. " KB"
     else
-        lines[#lines + 1] = _("当前屏保图：未生成")
+        lines[#lines + 1] = gettext("当前屏保图：未生成")
     end
     if saved and saved.meta then
-        lines[#lines + 1] = _("最近歌曲：") .. Layout.attribution_text(saved.meta)
+        lines[#lines + 1] = gettext("最近歌曲：") .. Layout.attribution_text(saved.meta)
         if saved.lyrics_source and saved.lyrics_source ~= "" then
-            lines[#lines + 1] = _("最近歌词源：") .. tostring(saved.lyrics_source)
+            lines[#lines + 1] = gettext("最近歌词源：") .. tostring(saved.lyrics_source)
         end
     end
     if G_reader_settings then
-        lines[#lines + 1] = _("KOReader 屏保类型：") .. tostring(G_reader_settings:readSetting("screensaver_type"))
-        lines[#lines + 1] = _("KOReader 屏保目录：") .. tostring(G_reader_settings:readSetting("screensaver_dir"))
+        lines[#lines + 1] = gettext("KOReader 屏保类型：") .. tostring(G_reader_settings:readSetting("screensaver_type"))
+        lines[#lines + 1] = gettext("KOReader 屏保目录：") .. tostring(G_reader_settings:readSetting("screensaver_dir"))
     end
     return table.concat(lines, "\n")
 end
@@ -1402,7 +1402,7 @@ function ArtistWallpaper:_build_artists_submenu()
     if #artists == 0 then
         return {
             {
-                text = _("暂无已添加歌手（点击添加）"),
+                text = gettext("暂无已添加歌手（点击添加）"),
                 callback = function()
                     self:showAddArtistDialog()
                 end,
@@ -1437,9 +1437,9 @@ function ArtistWallpaper:_build_choice_submenu(options, config_key, rerender_off
                 if Config.get(config_key) == val then return end
                 Config.set(config_key, val)
                 if rerender_offline and self:_rerender_latest_offline() then
-                    show_toast(_("已切换并重绘：") .. label_without_hint(options, val), 2)
+                    show_toast(gettext("已切换并重绘：") .. label_without_hint(options, val), 2)
                 else
-                    show_toast(_("已切换为：") .. label_without_hint(options, val), 2)
+                    show_toast(gettext("已切换为：") .. label_without_hint(options, val), 2)
                 end
             end,
         }
@@ -1449,11 +1449,11 @@ end
 
 function ArtistWallpaper:addToMainMenu(menu_items)
     menu_items.artistwallpaper = {
-        text = _("乐队歌词壁纸"),
+        text = gettext("乐队歌词壁纸"),
         sorting_hint = "tools",
         sub_item_table = {
             {
-                text = _("自动配置屏保"),
+                text = gettext("自动配置屏保"),
                 checked_func = function()
                     return Config.get("overwrite_screensaver") == true
                 end,
@@ -1462,33 +1462,33 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                     if enabled then
                         self:_ensure_screensaver_settings(true)
                         Config.set("overwrite_screensaver", true)
-                        show_toast(_("已启用自动配置屏保"), 3)
+                        show_toast(gettext("已启用自动配置屏保"), 3)
                     else
                         self:_restore_screensaver_settings(true)
-                        show_toast(_("已停用，屏保设置已恢复"), 3)
+                        show_toast(gettext("已停用，屏保设置已恢复"), 3)
                     end
                 end,
             },
             {
-                text = _("生成一张乐队歌词壁纸"),
+                text = gettext("生成一张乐队歌词壁纸"),
                 callback = function()
                     self:generateWallpaper()
                 end,
             },
             {
-                text = _("添加乐队 / 歌手"),
+                text = gettext("添加乐队 / 歌手"),
                 callback = function()
                     self:showAddArtistDialog()
                 end,
             },
             {
-                text = _("管理已添加乐队 / 歌手"),
+                text = gettext("管理已添加乐队 / 歌手"),
                 sub_item_table_func = function()
                     return self:_build_artists_submenu()
                 end,
             },
             {
-                text = _("预览最近生成的壁纸"),
+                text = gettext("预览最近生成的壁纸"),
                 callback = function()
                     self:previewLatestWallpaper()
                 end,
@@ -1497,19 +1497,19 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                 text_func = function()
                     local ver = self:_plugin_version()
                     if ver and ver ~= "" then
-                        return _("检查插件更新 (v") .. ver .. ")"
+                        return gettext("检查插件更新 (v") .. ver .. ")"
                     end
-                    return _("检查插件更新")
+                    return gettext("检查插件更新")
                 end,
                 callback = function()
                     self:checkPluginUpdate()
                 end,
             },
             {
-                text = _("设置"),
+                text = gettext("设置"),
                 sub_item_table = {
                     {
-                        text = _("每天自动换一张"),
+                        text = gettext("每天自动换一张"),
                         checked_func = function()
                             return Config.get("auto_daily_update") == true
                         end,
@@ -1517,57 +1517,57 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                             local next_val = not (Config.get("auto_daily_update") == true)
                             Config.set("auto_daily_update", next_val)
                             if next_val then
-                                show_toast(_("已开启每天自动换一张（按北京时间跨日更新）"), 3)
+                                show_toast(gettext("已开启每天自动换一张（按北京时间跨日更新）"), 3)
                                 self:_check_daily_auto(0)
                             else
                                 self:_cancel_auto_retry()
-                                show_toast(_("已关闭每日自动更新，仍可手动生成"), 2)
+                                show_toast(gettext("已关闭每日自动更新，仍可手动生成"), 2)
                             end
                         end,
                     },
                     {
-                        text = _("生成后自动预览"),
+                        text = gettext("生成后自动预览"),
                         checked_func = function()
                             return Config.get("auto_preview") == true
                         end,
                         callback = function()
                             local next_val = not (Config.get("auto_preview") == true)
                             Config.set("auto_preview", next_val)
-                            show_toast(next_val and _("已开启自动预览") or _("已关闭自动预览"), 2)
+                            show_toast(next_val and gettext("已开启自动预览") or gettext("已关闭自动预览"), 2)
                         end,
                     },
                     {
-                        text = _("壁纸输出路径"),
+                        text = gettext("壁纸输出路径"),
                         callback = function()
                             self:_edit_output_dir()
                         end,
                     },
                     {
-                        text = _("歌词行数偏好"),
+                        text = gettext("歌词行数偏好"),
                         sub_item_table = self:_build_choice_submenu(Config.LYRIC_LINE_OPTIONS, "lyric_lines", false),
                     },
                     {
-                        text = _("歌词源策略"),
+                        text = gettext("歌词源策略"),
                         sub_item_table = self:_build_choice_submenu(Config.LYRICS_SOURCE_OPTIONS, "lyrics_source_mode", false),
                     },
                     {
-                        text = _("默认区服"),
+                        text = gettext("默认区服"),
                         sub_item_table = self:_build_choice_submenu(Config.SUPPORTED_COUNTRIES, "country", false),
                     },
                     {
-                        text = _("壁纸样式"),
+                        text = gettext("壁纸样式"),
                         sub_item_table = self:_build_choice_submenu(Config.WALLPAPER_STYLES, "style", true),
                     },
                     {
-                        text = _("配色对比度"),
+                        text = gettext("配色对比度"),
                         sub_item_table = self:_build_choice_submenu(Config.CONTRAST_MODES, "contrast", true),
                     },
                     {
-                        text = _("歌手抽取方式"),
+                        text = gettext("歌手抽取方式"),
                         sub_item_table = self:_build_choice_submenu(Config.PICK_MODES, "artist_pick_mode", false),
                     },
                     {
-                        text = _("诊断信息"),
+                        text = gettext("诊断信息"),
                         callback = function()
                             UIManager:show(InfoMessage:new{
                                 text = self:_diagnostics_text(),
