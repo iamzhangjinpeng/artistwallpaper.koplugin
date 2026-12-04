@@ -515,6 +515,11 @@ function ITunes.search_tracks(query, opts)
         end
     end
 
+    -- If every storefront failed at the transport layer, don't waste budget on Pass 2.
+    if not any_responded then
+        return nil, last_err or "network_error"
+    end
+
     -- Pass 2: Cross-region alias/romanization resolution via entity=musicArtist
     -- (e.g. "赵雷" is indexed on US storefront as artistName="Lei Zhao",
     -- but entity=musicArtist returns artistName="赵雷", artistId=937112027).
@@ -527,7 +532,8 @@ function ITunes.search_tracks(query, opts)
         if type(adata) == "table" and type(adata.results) == "table" then
             any_responded = true
             local entities = ITunes.match_artist_entities(adata.results, clean_query)
-            for _, ent in ipairs(entities) do
+            for idx = 1, math.min(2, #entities) do
+                local ent = entities[idx]
                 -- First check if already-fetched song results in any country contain this artist_id
                 local song_results = cached_song_results[country]
                 local tracks, artist_info = {}, nil

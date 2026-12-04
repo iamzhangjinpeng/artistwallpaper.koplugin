@@ -938,33 +938,33 @@ function Lyrics.fetch_and_select(track, opts)
     }
 
     local order = Lyrics.resolve_source_order(track, opts.source_mode)
-    local raw, source
+    local last_err = "not_found"
     for _, provider in ipairs(order) do
+        local raw, source
         if provider == "netease" then
             raw, source = Lyrics.fetch_from_netease(artist_name, track_name, fetch_opts)
         else
             raw, source = Lyrics.fetch_from_lrclib(artist_name, track_name, fetch_opts)
         end
-        if raw then break end
+        if raw then
+            local selected = Lyrics.select_best_lyrics(raw, {
+                preferred_lines = opts.preferred_lines,
+                weights = opts.weights,
+                meta = { track_name = track_name, artist_name = artist_name },
+                deterministic = opts.deterministic,
+                rng = opts.rng,
+            })
+            if selected then
+                selected.source = source
+                return selected
+            end
+            last_err = "no_usable_lines"
+        elseif source then
+            last_err = source
+        end
     end
 
-    if not raw then
-        return nil, source or "not_found"
-    end
-
-    local selected = Lyrics.select_best_lyrics(raw, {
-        preferred_lines = opts.preferred_lines,
-        weights = opts.weights,
-        meta = { track_name = track_name, artist_name = artist_name },
-        deterministic = opts.deterministic,
-        rng = opts.rng,
-    })
-    if not selected then
-        return nil, "no_usable_lines"
-    end
-
-    selected.source = source
-    return selected
+    return nil, last_err
 end
 
 return Lyrics

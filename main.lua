@@ -149,6 +149,29 @@ local function load_last_render_meta()
     return nil
 end
 
+-- Sweep orphaned temp files left behind by a previous process crash/power-loss.
+local function cleanup_stale_temp_files()
+    if not has_lfs then return end
+    local out_dir = Config.get_output_dir()
+    if lfs.attributes(out_dir, "mode") == "directory" then
+        for name in lfs.dir(out_dir) do
+            if name:match("^%.worker_.*%.json$") or name:match("%.tmp$") or name:match("^%._") then
+                local p = util.joinPath(out_dir, name)
+                if lfs.attributes(p, "mode") == "file" then os.remove(p) end
+            end
+        end
+    end
+    local cover_dir = Config.get_cover_dir()
+    if lfs.attributes(cover_dir, "mode") == "directory" then
+        for name in lfs.dir(cover_dir) do
+            if name:match("^cover_%d+%.img") or name:match("%.tmp$") or name:match("^%._") then
+                local p = util.joinPath(cover_dir, name)
+                if lfs.attributes(p, "mode") == "file" then os.remove(p) end
+            end
+        end
+    end
+end
+
 ----------------------------------------------------------------------
 -- Lifecycle & Dispatcher registration
 ----------------------------------------------------------------------
@@ -206,6 +229,7 @@ function ArtistWallpaper:init()
 
     if not update_startup_checked and not update_needs_restart then
         update_startup_checked = true
+        pcall(cleanup_stale_temp_files)
         pcall(function()
             local Update = dofile(PLUGIN_DIR .. "update.lua")
             local paths = Update.paths(self.path or PLUGIN_DIR)
@@ -404,6 +428,7 @@ function ArtistWallpaper:stopPlugin()
 end
 
 function ArtistWallpaper:deletePluginSettings()
+    self:_stop_scheduler()
     self:_restore_screensaver_settings(true)
     if G_reader_settings then
         for key in pairs(Config.DEFAULTS) do
@@ -804,6 +829,21 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
         self:_cancel_auto_retry()
     end
 
+    -- Check busy/network BEFORE Config.pick_artist() so a rejected tap never
+    -- advances the round-robin index in artists.json.
+    if self._busy then
+        if not silent then
+            show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+        end
+        return
+    end
+    if not is_network_available() then
+        if not silent then
+            show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+        end
+        return
+    end
+
     local artist = specific_artist
     if not artist then
         local picked = Config.pick_artist()
@@ -836,12 +876,13 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
     local exclude_track_id = self._last_track_id
 
     local now = os.time()
-    local cover_path = util.joinPath(cover_dir, string.format("cover_%d.img", now))
+    local seed_salt = worker_seq + 1
+    local cover_path = util.joinPath(cover_dir, string.format("cover_%d_%d.img", now, seed_salt))
 
     self:_run_async(
         silent and nil or string.format(_("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
         function()
-            math.randomseed(os.time() + (tonumber(artist.artist_id) or 0) % 997)
+            math.randomseed(os.time() + seed_salt * 131 + (tonumber(artist.artist_id) or 0) % 997)
             local ITunes = dofile(PLUGIN_DIR .. "api/itunes.lua")
             local Lyrics = dofile(PLUGIN_DIR .. "api/lyrics.lua")
 

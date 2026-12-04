@@ -299,6 +299,20 @@ test("validate_artist resolves romanized US storefront tracks via musicArtist en
     assert_eq(res.tracks[1].track_name, "我记得")
 end)
 
+test("search_tracks short-circuits Pass 2 when all Pass 1 requests fail on network", function()
+    local calls = 0
+    local res, err = ITunes.search_tracks("赵雷", {
+        country = "cn",
+        http_get = function()
+            calls = calls + 1
+            return nil, "timeout"
+        end,
+    })
+    assert_eq(res, nil)
+    assert_eq(err, "timeout")
+    assert_eq(calls, 3) -- cn, us, hk only; Pass 2 musicArtist must NOT run
+end)
+
 test("download_artwork falls back to 600x600bb when 1200x1200bb fails", function()
     local tmp_img = "/tmp/test_artistwallpaper_cover_" .. tostring(os.time()) .. ".jpg"
     os.remove(tmp_img)
@@ -472,6 +486,42 @@ test("fetch_and_select falls back to NetEase when LRCLIB returns empty", functio
     assert_eq(res.source, "netease")
     assert_eq(#res.lines, 2)
     assert_eq(res.lines[1], "从前从前有个人爱你很久")
+end)
+
+test("fetch_and_select falls back to secondary provider when primary has only credit lines", function()
+    local res = Lyrics.fetch_and_select({
+        artist_name = "赵雷",
+        track_name = "成都",
+        duration_ms = 328000,
+    }, {
+        preferred_lines = 2,
+        source_mode = "auto",
+        deterministic = true,
+        http_get = function(url)
+            if url:find("search/get", 1, true) then
+                return {
+                    result = { songs = { { id = 1001, name = "成都", artists = { { name = "赵雷" } } } } },
+                }
+            elseif url:find("song/lyric", 1, true) then
+                return {
+                    lrc = { lyric = "[00:00.00]作词：赵雷\n[00:01.00]纯音乐，请欣赏\n" },
+                }
+            elseif url:find("lrclib.net", 1, true) then
+                return {
+                    {
+                        artistName = "赵雷",
+                        trackName = "成都",
+                        duration = 328,
+                        syncedLyrics = "[00:30.00]和我在成都的街头走一走\n[00:35.00]直到所有的灯都熄灭了也不停留\n[01:30.00]和我在成都的街头走一走\n[01:35.00]直到所有的灯都熄灭了也不停留\n",
+                    },
+                }
+            end
+            return nil, "unexpected_url"
+        end,
+    })
+    assert_true(res ~= nil)
+    assert_eq(res.source, "lrclib_synced")
+    assert_eq(res.lines[1], "和我在成都的街头走一走")
 end)
 
 print("=== 6. E-ink layout geometry & tone curve LUT ===")
