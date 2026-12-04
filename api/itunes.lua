@@ -192,7 +192,7 @@ function ITunes.build_lookup_url(artist_id, country, limit)
     local id = Http.url_encode(tostring(artist_id))
     local c = Http.url_encode(country or "cn")
     local l = tonumber(limit) or ITunes.DEFAULT_LIMIT
-    return string.format("%s?id=%s&entity=song&country=%s&limit=%d",
+    return string.format("%s?id=%s&entity=song&country=%s&limit=%d&sort=popular",
         ITunes.LOOKUP_ENDPOINT, id, c, l)
 end
 
@@ -496,93 +496,148 @@ function ITunes.search_tracks(query, opts)
         }
     end
 
-    -- Exhaust each storefront strictly in priority order (e.g. cn -> us -> hk)
-    -- BEFORE moving to the next storefront. This ensures Chinese artists like
-    -- "声音玩具" resolve Simplified Chinese tracks on `cn` via musicArtist+lookup
-    -- instead of prematurely matching Traditional Chinese tracks on `hk`.
-    for _, country in ipairs(countries) do
-        local country_responded = false
-
-        -- Step A: If we already know the exact artist_id, lookup directly on this storefront.
-        if expected_artist_id then
-            local lookup_url = ITunes.build_lookup_url(expected_artist_id, country, math.max(limit, 25))
-            local ldata, lerr = http_get(lookup_url, {
-                timeout = timeout,
-                allowed_hosts = ITunes.ALLOWED_API_HOSTS,
-            })
-            if type(ldata) == "table" and type(ldata.results) == "table" then
-                any_responded = true
-                country_responded = true
-                local tracks, artist_info = ITunes.filter_artist_tracks(
-                    ldata.results, clean_query, expected_artist_id, country
-                )
-                if #tracks > 0 then
-                    return finalize_result(tracks, artist_info.artist_name, artist_info.artist_id, country)
-                end
-            elseif lerr then
-                last_err = lerr
-            end
-        end
-
-        -- Step B: Direct song search on this storefront.
-        local song_results = nil
-        local song_url = ITunes.build_search_url(clean_query, country, limit, "song")
-        local data, err = http_get(song_url, {
+    local function fetch_json(url)
+        local data, err = http_get(url, {
             timeout = timeout,
             allowed_hosts = ITunes.ALLOWED_API_HOSTS,
         })
         if type(data) == "table" and type(data.results) == "table" then
             any_responded = true
-            country_responded = true
-            song_results = data.results
+            return data.results, nil
+        end
+        if err then last_err = err end
+        return nil, err
+    end
+
+    -- Priority strategy designed from real iTunes storefront behavior:
+    -- 1. /search?entity=song returns true Apple Music popularity ranking, whereas
+    --    /lookup?id=...&entity=song returns album/recent order (often missing hit songs).
+    -- 2. For Mainland Chinese bands/artists (e.g. 声音玩具, 赵雷, 万能青年旅店),
+    --    `cn` /search?entity=song often returns 0, while `us` /search?entity=song
+    --    returns the exact Simplified Chinese Top 10 sorted by real popularity
+    --    (with only artistName romanized, which we match via musicArtist artistId
+    --    and restore to the Chinese artist name).
+    -- 3. `hk` returns Traditional Chinese titles (hurting NetEase lyrics matching),
+    --    so `hk` is kept strictly as a last resort after both `cn` and `us`.
+
+    -- Separate preferred storefronts (non-hk first, hk last)
+    local primary_countries = {}
+    local fallback_countries = {}
+    for _, c in ipairs(countries) do
+        if c == "hk" and countries[1] ~= "hk" then
+            fallback_countries[#fallback_countries + 1] = c
+        else
+            primary_countries[#primary_countries + 1] = c
+        end
+    end
+
+    local cached_search = {}
+    local best_partial = nil
+
+    -- Stage 1: Direct popularity-ranked /search?entity=song on primary storefronts (cn, us)
+    local primary_responded = false
+    for _, country in ipairs(primary_countries) do
+        local results = fetch_json(ITunes.build_search_url(clean_query, country, math.max(limit, 25), "song"))
+        if results then
+            primary_responded = true
+            cached_search[country] = results
             local tracks, artist_info = ITunes.filter_artist_tracks(
-                song_results, clean_query, expected_artist_id, country
+                results, clean_query, expected_artist_id, country
             )
+            if #tracks >= 5 then
+                return finalize_result(tracks, artist_info.artist_name, artist_info.artist_id, country)
+            elseif #tracks > 0 and (not best_partial or #tracks > #best_partial.tracks) then
+                best_partial = finalize_result(tracks, artist_info.artist_name, artist_info.artist_id, country)
+            end
+        end
+    end
+
+    -- Short-circuit if every primary storefront failed at the transport layer
+    if not primary_responded and #fallback_countries == 0 then
+        return nil, last_err or "network_error"
+    end
+
+    -- Stage 2: Resolve authoritative artistId via musicArtist (on cn/us), then:
+    --   2a. First re-filter already-fetched popularity-ranked /search results (e.g. `us`
+    --       romanized "Soundtoy" / "Lei Zhao" -> Simplified Chinese Top 10 hits!).
+    --   2b. Otherwise call /lookup on `cn` first (Simplified Chinese catalog), then `us`.
+    if primary_responded then
+        local entities = {}
+        if expected_artist_id then
+            entities[1] = { artist_id = tonumber(expected_artist_id), artist_name = clean_query }
+        else
+            for _, country in ipairs(primary_countries) do
+                if cached_search[country] ~= nil then
+                    local ares = fetch_json(ITunes.build_search_url(clean_query, country, 5, "musicArtist"))
+                    if ares then
+                        local matched = ITunes.match_artist_entities(ares, clean_query)
+                        if #matched > 0 then
+                            entities = matched
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
+        for idx = 1, math.min(2, #entities) do
+            local ent = entities[idx]
+
+            -- 2a: Re-match against already-fetched popularity-ranked search results (cn then us)
+            for _, country in ipairs(primary_countries) do
+                local sres = cached_search[country]
+                if sres and #sres > 0 then
+                    local tracks = ITunes.filter_artist_tracks(sres, clean_query, ent.artist_id, country)
+                    if #tracks >= 5 then
+                        return finalize_result(tracks, ent.artist_name, ent.artist_id, country)
+                    elseif #tracks > 0 and (not best_partial or #tracks > #best_partial.tracks) then
+                        best_partial = finalize_result(tracks, ent.artist_name, ent.artist_id, country)
+                    end
+                end
+            end
+
+            -- 2b: Lookup by artistId on cn first (Simplified Chinese), then us
+            for _, country in ipairs(primary_countries) do
+                if cached_search[country] ~= nil then
+                    local lres = fetch_json(ITunes.build_lookup_url(ent.artist_id, country, math.max(limit, 25)))
+                    if lres then
+                        local tracks = ITunes.filter_artist_tracks(lres, clean_query, ent.artist_id, country)
+                        if #tracks >= 5 then
+                            return finalize_result(tracks, ent.artist_name, ent.artist_id, country)
+                        elseif #tracks > 0 and (not best_partial or #tracks > #best_partial.tracks) then
+                            best_partial = finalize_result(tracks, ent.artist_name, ent.artist_id, country)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if best_partial then
+        return best_partial
+    end
+
+    -- Stage 3: Last-resort fallback storefronts (e.g. hk) only if cn & us yielded 0 tracks
+    for _, country in ipairs(fallback_countries) do
+        local sres = fetch_json(ITunes.build_search_url(clean_query, country, limit, "song"))
+        if sres then
+            local tracks, artist_info = ITunes.filter_artist_tracks(sres, clean_query, expected_artist_id, country)
             if #tracks > 0 then
                 return finalize_result(tracks, artist_info.artist_name, artist_info.artist_id, country)
             end
-        elseif err then
-            last_err = err
-        end
-
-        -- Step C: If this storefront is reachable but direct song search missed
-        -- (e.g. cn returns 0 for Chinese band names, or us romanizes artistName),
-        -- resolve authoritative artistId via entity=musicArtist + /lookup on THIS
-        -- same storefront before ever falling back to us/hk.
-        if country_responded then
-            local artist_url = ITunes.build_search_url(clean_query, country, 5, "musicArtist")
-            local adata, aerr = http_get(artist_url, {
-                timeout = timeout,
-                allowed_hosts = ITunes.ALLOWED_API_HOSTS,
-            })
-            if type(adata) == "table" and type(adata.results) == "table" then
-                local entities = ITunes.match_artist_entities(adata.results, clean_query)
+            local ares = fetch_json(ITunes.build_search_url(clean_query, country, 5, "musicArtist"))
+            if ares then
+                local entities = ITunes.match_artist_entities(ares, clean_query)
                 for idx = 1, math.min(2, #entities) do
                     local ent = entities[idx]
-                    local tracks, artist_info = {}, nil
-                    if song_results and #song_results > 0 then
-                        tracks, artist_info = ITunes.filter_artist_tracks(
-                            song_results, clean_query, ent.artist_id, country
-                        )
-                    end
-                    if #tracks == 0 then
-                        local lookup_url = ITunes.build_lookup_url(ent.artist_id, country, math.max(limit, 25))
-                        local ldata = http_get(lookup_url, {
-                            timeout = timeout,
-                            allowed_hosts = ITunes.ALLOWED_API_HOSTS,
-                        })
-                        if type(ldata) == "table" and type(ldata.results) == "table" then
-                            tracks, artist_info = ITunes.filter_artist_tracks(
-                                ldata.results, clean_query, ent.artist_id, country
-                            )
+                    local lres = fetch_json(ITunes.build_lookup_url(ent.artist_id, country, math.max(limit, 25)))
+                    if lres then
+                        local ltracks = ITunes.filter_artist_tracks(lres, clean_query, ent.artist_id, country)
+                        if #ltracks > 0 then
+                            return finalize_result(ltracks, ent.artist_name, ent.artist_id, country)
                         end
                     end
-                    if #tracks > 0 then
-                        return finalize_result(tracks, ent.artist_name, ent.artist_id, country)
-                    end
                 end
-            elseif aerr then
-                last_err = aerr
             end
         end
     end
