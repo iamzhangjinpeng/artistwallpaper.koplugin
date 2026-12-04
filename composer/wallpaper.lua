@@ -361,7 +361,9 @@ function Wallpaper.publish_to_display(source_png, display_dir)
     local made, merr = make_path(display_dir)
     if not made then return false, merr or "mkdir_failed" end
     local target = join_path(display_dir, "wallpaper.png")
-    return copy_file_atomic(source_png, target), nil, target
+    local ok, err = copy_file_atomic(source_png, target)
+    if not ok then return false, err end
+    return true, nil, target
 end
 
 function Wallpaper.prune_archive(output_dir, keep_limit)

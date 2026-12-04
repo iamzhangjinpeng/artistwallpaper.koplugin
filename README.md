@@ -2,6 +2,28 @@
 
 面向 KOReader（Kindle 墨水屏）的歌手歌词壁纸插件：添加你喜欢的歌手，自动拉取 iTunes 热门 Top 10 单曲高清封面与精选流行歌词，在本地合成仿 `onepage.koplugin` 风格（上部专辑封面 + 专辑条 + 底部左栏歌词/歌手/歌名 + 底部右栏日历）的 16 级灰阶墨水屏壁纸，支持即时预览、安全接管屏保、手势绑定与在线更新。
 
+<!-- strip-for-release:begin
+     本节连同标记一起在打包时删除：图片指向仓库 img/，安装 zip 里没有它。
+     GitHub 上正常显示。 -->
+
+## 效果预览
+
+测试歌手：**赵雷** · 曲目：**梦中的哈德森 · 《吉姆餐厅》**（1072×1448 · 16 级灰阶抖动）
+
+### 经典灰（`classic` · OnePage 同款灰阶观感）
+
+| 白底圆角卡（`card`） | 满版圆角卡（`poster`） | 全屏（`fullscreen`） |
+| --- | --- | --- |
+| <img src="img/preview-classic-card.jpg" width="248"> | <img src="img/preview-classic-poster.jpg" width="248"> | <img src="img/preview-classic-fullscreen.jpg" width="248"> |
+
+### 高对比白（`high` · 墨水屏高对比默认）
+
+| 白底圆角卡（`card`） | 满版圆角卡（`poster`） | 全屏（`fullscreen`） |
+| --- | --- | --- |
+| <img src="img/preview-high-card.jpg" width="248"> | <img src="img/preview-high-poster.jpg" width="248"> | <img src="img/preview-high-fullscreen.jpg" width="248"> |
+
+<!-- strip-for-release:end -->
+
 ## 功能特性
 
 - **歌手管理与 iTunes 校验**：添加歌手时自动请求 Apple iTunes Search API（支持 `cn` / `us` / `hk` 自动回退及 `musicArtist` 跨区实体解析），过滤无关同名艺人与伴奏/致敬版，无有效单曲时禁止入库并给出友好提示；歌手数据原子化存于 KOReader 设置目录的 `artists.json`，升级插件不丢数据。

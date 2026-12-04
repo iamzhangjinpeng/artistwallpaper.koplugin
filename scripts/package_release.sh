@@ -32,6 +32,9 @@ trap cleanup EXIT
 plugin_dir="$stage_dir/artistwallpaper.koplugin"
 mkdir -p "$plugin_dir/api" "$plugin_dir/composer" "$plugin_dir/data"
 cp _meta.lua main.lua config.lua update.lua README.md "$plugin_dir/"
+sed '/<!-- strip-for-release:begin/,/<!-- strip-for-release:end -->/d' \
+    "$plugin_dir/README.md" > "$plugin_dir/README.md.stripped"
+mv "$plugin_dir/README.md.stripped" "$plugin_dir/README.md"
 cp api/http.lua api/itunes.lua api/lyrics.lua "$plugin_dir/api/"
 cp composer/layout.lua composer/wallpaper.lua "$plugin_dir/composer/"
 cp data/artists.json "$plugin_dir/data/"

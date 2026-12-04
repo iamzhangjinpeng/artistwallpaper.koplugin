@@ -46,6 +46,7 @@ local UPDATE_TIMEOUT = 60
 local update_startup_checked = false
 local update_needs_restart = false
 local update_recovery_path = nil
+local worker_seq = 0
 
 ----------------------------------------------------------------------
 -- Helper utilities
@@ -199,16 +200,43 @@ function ArtistWallpaper:_dismiss_loading()
     end
 end
 
+-- Reap a cancelled child process asynchronously so its pipe FD is closed,
+-- standby lock is released, and no zombie or staging file is left behind.
+local function reap_cancelled_worker(worker)
+    local function poll_reap()
+        if worker.reaped then return end
+        if not ffiutil.isSubProcessDone(worker.pid) then
+            pcall(ffiutil.terminateSubProcess, worker.pid)
+            UIManager:scheduleIn(WORKER_POLL_INTERVAL, poll_reap)
+            return
+        end
+        worker.reaped = true
+        if worker.read_fd then
+            pcall(ffiutil.readAllFromFD, worker.read_fd)
+            worker.read_fd = nil
+        end
+        if worker.result_file then
+            os.remove(worker.result_file)
+        end
+        if worker.on_cancel then
+            pcall(worker.on_cancel)
+        end
+        UIManager:allowStandby()
+    end
+    pcall(ffiutil.terminateSubProcess, worker.pid)
+    UIManager:scheduleIn(WORKER_POLL_INTERVAL, poll_reap)
+end
+
 function ArtistWallpaper:_cancel_worker()
     if self._poll_cb then
         UIManager:unschedule(self._poll_cb)
         self._poll_cb = nil
     end
     if self._worker and not self._worker.completed then
-        self._worker.cancelled = true
-        pcall(ffiutil.terminateSubProcess, self._worker.pid)
-        UIManager:allowStandby()
-        self._worker.completed = true
+        local w = self._worker
+        w.cancelled = true
+        w.completed = true
+        reap_cancelled_worker(w)
     end
     self._worker = nil
     self._busy = false
@@ -245,15 +273,24 @@ end
 -- Non-blocking subprocess runner (aligned with onepage.koplugin)
 ----------------------------------------------------------------------
 
-function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec)
+function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec, on_cancel)
     if self._busy then
         show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
-        return
+        return false
     end
     if not is_network_available() then
         show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
-        return
+        return false
     end
+
+    -- Pass large JSON results via a staging file rather than the pipe FD:
+    -- the parent waits for child exit before reading the pipe, so writing > PIPE_BUF
+    -- bytes directly to child_write_fd could deadlock on Kindle kernels.
+    local out_dir = Config.get_output_dir()
+    util.makePath(out_dir)
+    worker_seq = worker_seq + 1
+    local result_file = util.joinPath(out_dir, string.format(".worker_%d_%d.json", os.time(), worker_seq))
+    os.remove(result_file)
 
     self._busy = true
     if loading_text then
@@ -276,24 +313,37 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
             else
                 payload = Http.json_encode({ ok = false, reason = tostring(res or "unknown") })
             end
-            ffiutil.writeToFD(child_write_fd, payload or '{"ok":false,"reason":"encode_error"}', true)
+            local token = "er"
+            if payload then
+                local f = io.open(result_file, "wb")
+                if f then
+                    local wok = f:write(payload)
+                    local cok = f:close()
+                    if wok and cok then token = "ok" end
+                end
+            end
+            ffiutil.writeToFD(child_write_fd, token, true)
         end, true)
     end)
 
     if not started or not pid then
         logger.warn("artistwallpaper: 无法启动后台子进程", tostring(start_err or read_fd))
+        os.remove(result_file)
         self._busy = false
         self:_dismiss_loading()
         show_toast(_("无法启动后台网络任务，请稍后重试"), 3)
-        return
+        return false
     end
 
     local worker = {
         pid = pid,
         read_fd = read_fd,
+        result_file = result_file,
+        on_cancel = on_cancel,
         deadline = worker_now() + (timeout_sec or Config.get("job_timeout") or 50),
         completed = false,
         cancelled = false,
+        reaped = false,
     }
     self._worker = worker
     UIManager:preventStandby()
@@ -314,20 +364,34 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
         end
 
         worker.completed = true
+        worker.reaped = true
         self._worker = nil
         self._busy = false
         UIManager:allowStandby()
         self:_dismiss_loading()
 
-        local read_ok, raw = pcall(ffiutil.readAllFromFD, worker.read_fd)
+        local read_ok, token = pcall(ffiutil.readAllFromFD, worker.read_fd)
         worker.read_fd = nil
 
-        if worker.cancelled or self._stopped then return end
+        local raw
+        if not worker.timed_out and read_ok and token == "ok" then
+            local f = io.open(worker.result_file, "rb")
+            if f then
+                raw = f:read("*a")
+                f:close()
+            end
+        end
+        os.remove(worker.result_file)
+
+        if worker.cancelled or self._stopped then
+            if worker.on_cancel then pcall(worker.on_cancel) end
+            return
+        end
 
         local parsed
         if worker.timed_out then
             parsed = { ok = false, reason = "timeout" }
-        elseif read_ok and type(raw) == "string" and raw ~= "" then
+        elseif type(raw) == "string" and raw ~= "" then
             parsed = Http.json_decode(raw)
         end
         if type(parsed) ~= "table" then
@@ -343,6 +407,7 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
 
     self._poll_cb = poll
     UIManager:scheduleIn(WORKER_POLL_INTERVAL, poll)
+    return true
 end
 
 ----------------------------------------------------------------------
@@ -750,6 +815,11 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
                 end
                 show_toast(msg, 4)
             end
+        end,
+        nil,
+        function()
+            os.remove(cover_path)
+            os.remove(cover_path .. ".tmp")
         end
     )
 end
@@ -774,6 +844,7 @@ function ArtistWallpaper:_rerender_latest_offline()
         height = Config.get("resolution_height"),
         style = Config.get("style"),
         contrast = Config.get("contrast"),
+        timestamp = saved.generated_at or os.time(),
     })
     return ok == true
 end
@@ -784,19 +855,26 @@ function ArtistWallpaper:_open_image_preview(png_path, title_text)
         return
     end
     local ok, ImageViewer = pcall(require, "ui/widget/imageviewer")
-    if not ok or not ImageViewer then
+    local rok, RenderImage = pcall(require, "ui/renderimage")
+    if not ok or not ImageViewer or not rok or not RenderImage then
         show_toast(_("壁纸已保存至：") .. png_path, 4)
         return
     end
+    local img
     local shown, err = pcall(function()
+        img = RenderImage:renderImageFile(png_path, false)
+        if not img then error("cannot decode wallpaper PNG") end
         local viewer = ImageViewer:new{
-            file = png_path,
+            image = img,
+            image_disposable = true,
             title_text = title_text or _("歌手歌词壁纸预览"),
             with_title_bar = true,
             fullscreen = true,
         }
+        img = nil -- ownership transferred to ImageViewer
         UIManager:show(viewer)
     end)
+    if img then img:free() end
     if not shown then
         logger.warn("artistwallpaper: 预览打开失败", tostring(err))
         show_toast(_("无法打开图片预览，壁纸已保存至：") .. png_path, 4)
@@ -865,12 +943,20 @@ end
 
 function ArtistWallpaper:_install_plugin_update(Update, paths, release)
     if self._stopped or update_needs_restart then return end
+    if self._busy then
+        show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+        return
+    end
+    if not is_network_available() then
+        show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+        return
+    end
     local stage, err = Update.make_stage(paths)
     if not stage then
         show_toast(_("安装失败：") .. update_error_zh(err), 4)
         return
     end
-    self:_run_async(
+    local started = self:_run_async(
         _("正在后台下载并校验插件更新…"),
         function()
             local Upd = dofile(PLUGIN_DIR .. "update.lua")
@@ -900,8 +986,14 @@ function ArtistWallpaper:_install_plugin_update(Update, paths, release)
                 show_toast(_("安装失败：") .. update_error_zh(status), 4)
             end
         end,
-        UPDATE_TIMEOUT
+        UPDATE_TIMEOUT,
+        function()
+            Update.remove_stage(paths, stage)
+        end
     )
+    if not started then
+        Update.remove_stage(paths, stage)
+    end
 end
 
 function ArtistWallpaper:checkPluginUpdate()
