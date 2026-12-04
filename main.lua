@@ -4,8 +4,8 @@
 核心功能：
 - 手动添加/管理喜欢的歌手（添加时通过 iTunes Search API 校验是否存在有效单曲）；
 - 随机或轮换抽取歌手及其 iTunes 热门 Top 10 单曲之一，下载高清专辑封面；
-- 优先从 LRCLIB 拉取歌词（失败时回退至网易云音乐），基于重复度、歌曲位置、
-  句式与长度智能筛选 2~4 行最具代表性的流行歌词；
+- 自动按语种选择歌词源（中文优先网易云音乐，外文优先 LRCLIB，双源自动兜底），
+  基于重复度、歌曲位置、句式与长度智能筛选 2~4 行最具代表性的流行歌词；
 - 参考 onepage.koplugin 管线，在本地合成适配墨水屏的 16 级灰阶抖动壁纸，
   支持即时预览与安全接管/恢复 KOReader 屏保；
 - 注册 Dispatcher 动作，可绑定手势一键生成或预览壁纸。
@@ -102,9 +102,24 @@ local function error_to_zh(reason)
 end
 
 local function label_without_hint(list, value)
+    local open_tag, close_tag = "（", "）"
     for _, item in ipairs(list) do
         if item[1] == value then
-            return (item[2]:gsub("（[^（）]*）$", ""))
+            local text = item[2]
+            if text:sub(-#close_tag) == close_tag then
+                local last_open
+                local pos = 1
+                while true do
+                    local found = text:find(open_tag, pos, true)
+                    if not found then break end
+                    last_open = found
+                    pos = found + #open_tag
+                end
+                if last_open and last_open > 1 then
+                    return text:sub(1, last_open - 1)
+                end
+            end
+            return text
         end
     end
     return tostring(value)
@@ -577,7 +592,9 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
         local cb_ok, cb_err = pcall(on_done, parsed)
         if not cb_ok then
             logger.warn("artistwallpaper: 结果回调异常", tostring(cb_err))
-            show_toast(gettext("处理结果时出现异常"), 3)
+            if not silent then
+                show_toast(gettext("处理结果时出现异常"), 3)
+            end
         end
     end
 
@@ -1121,17 +1138,6 @@ function ArtistWallpaper:previewLatestWallpaper()
     self:_open_image_preview(png, title)
 end
 
-function ArtistWallpaper:applyLatestAsScreensaver()
-    local png = Config.get_latest_wallpaper_path()
-    if not file_exists(png) then
-        show_toast(gettext("尚未生成壁纸，请先生成一张壁纸"), 3)
-        return
-    end
-    Config.set("overwrite_screensaver", true)
-    self:_ensure_screensaver_settings(true)
-    show_toast(gettext("已将当前乐队歌词壁纸设为 KOReader 屏保"), 3)
-end
-
 ----------------------------------------------------------------------
 -- Manual plugin self-update (aligned with onepage.koplugin)
 ----------------------------------------------------------------------
@@ -1402,7 +1408,7 @@ function ArtistWallpaper:_build_artists_submenu()
     if #artists == 0 then
         return {
             {
-                text = gettext("暂无已添加歌手（点击添加）"),
+                text = gettext("暂无已添加乐队 / 歌手（点击添加）"),
                 callback = function()
                     self:showAddArtistDialog()
                 end,
@@ -1563,7 +1569,7 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                         sub_item_table = self:_build_choice_submenu(Config.CONTRAST_MODES, "contrast", true),
                     },
                     {
-                        text = gettext("歌手抽取方式"),
+                        text = gettext("抽取方式"),
                         sub_item_table = self:_build_choice_submenu(Config.PICK_MODES, "artist_pick_mode", false),
                     },
                     {

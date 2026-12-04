@@ -20,7 +20,7 @@ fi
 if [[ -e "$archive_path" && "${2:-}" != "--force" ]]; then
     echo "error: $archive_path already exists" >&2
     echo "       if v$version is published, bump the version instead of rebuilding it" >&2
-    echo "       rebuilding before upload: sh $0 $1 --force" >&2
+    echo "       rebuilding before upload: sh $0 \"${1:-$archive_path}\" --force" >&2
     exit 1
 fi
 mkdir -p "$(dirname "$archive_path")"

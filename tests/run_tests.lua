@@ -80,6 +80,25 @@ test("main.lua uses gettext instead of _ so for-loop _ never shadows gettext", f
     assert_false(src:find("%f[%w_]_%(") ~= nil, "main.lua must not call _(...)")
 end)
 
+test("no plugin file puts non-ASCII UTF-8 bytes inside Lua [...] pattern classes", function()
+    local methods = { "find", "match", "gmatch", "gsub" }
+    for _, rel in ipairs(lua_files) do
+        local f = io.open(ROOT .. rel, "rb")
+        local src = f and f:read("*a") or ""
+        if f then f:close() end
+        for _, method in ipairs(methods) do
+            for _, pat in src:gmatch(":" .. method .. "%s*%((['\"])(.-)%1") do
+                for cls in pat:gmatch("%[([^%]]+)%]") do
+                    for i = 1, #cls do
+                        assert_true(cls:byte(i) < 0x80,
+                            rel .. " has non-ASCII byte in Lua pattern class [" .. cls .. "]")
+                    end
+                end
+            end
+        end
+    end
+end)
+
 print("=== 2. HTTP & JSON helpers ===")
 test("url_encode encodes UTF-8 Chinese and spaces", function()
     assert_eq(Http.url_encode("周杰伦"), "%E5%91%A8%E6%9D%B0%E4%BC%A6")
@@ -427,6 +446,9 @@ end)
 test("is_filtered_line removes credits, fillers, URLs, and overly long lines", function()
     assert_true(Lyrics.is_filtered_line("作词：方文山", 1))
     assert_true(Lyrics.is_filtered_line("编曲：钟兴民", 2))
+    assert_true(Lyrics.is_filtered_line("和音：张三", 3)) -- '和' contains UTF-8 byte 0x8C (shared with '，')
+    assert_true(Lyrics.is_filtered_line("企划：李四", 4)) -- '企' contains UTF-8 bytes 0xBC/0x81 (shared with '，'/'！')
+    assert_false(Lyrics.is_filtered_line("我想说，你好：世界", 3))
     assert_true(Lyrics.is_filtered_line("晴天 - 周杰伦", 1, { track_name = "晴天", artist_name = "周杰伦" }))
     assert_true(Lyrics.is_filtered_line("啊", 10))
     assert_true(Lyrics.is_filtered_line("啦啦啦啦啦", 10))

@@ -10,7 +10,7 @@ Pure Lua 5.1 / LuaJIT compatible:
 
 local Http = {}
 
-Http.USER_AGENT = "artistwallpaper.koplugin/0.1.0 (KOReader; +https://github.com/iamzhangjinpeng/artistwallpaper.koplugin)"
+Http.USER_AGENT = "artistwallpaper.koplugin (KOReader; +https://github.com/iamzhangjinpeng/artistwallpaper.koplugin)"
 Http.DEFAULT_TIMEOUT = 15
 Http.MAX_JSON_BYTES = 1024 * 1024 -- 1 MB
 Http.MAX_IMAGE_BYTES = 8 * 1024 * 1024 -- 8 MB

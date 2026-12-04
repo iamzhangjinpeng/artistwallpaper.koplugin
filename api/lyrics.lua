@@ -1,5 +1,5 @@
 --[[
-Lyrics fetcher (LRCLIB primary + NetEase Cloud Music fallback) and
+Lyrics fetcher (language-aware NetEase / LRCLIB with automatic fallback) and
 popular/golden-quote selector for artistwallpaper.koplugin.
 
 All LRC parsing, cleaning, filtering, and scoring functions are pure Lua 5.1
@@ -295,7 +295,11 @@ local function is_credit_line(text, idx, meta)
         local cn_colon = text:find("：", 1, true)
         if cn_colon and cn_colon > 1 and cn_colon <= 16 then
             local prefix = trim(text:sub(1, cn_colon - 1))
-            if prefix ~= "" and not prefix:find("[%s，。！？]") then
+            if prefix ~= "" and not (prefix:find("%s")
+                or prefix:find("，", 1, true)
+                or prefix:find("。", 1, true)
+                or prefix:find("！", 1, true)
+                or prefix:find("？", 1, true)) then
                 return true
             end
         end

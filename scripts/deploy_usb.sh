@@ -60,7 +60,7 @@ done
 sed '/<!-- strip-for-release:begin/,/<!-- strip-for-release:end -->/d' \
     "$repo_dir/README.md" > "$staging/README.md"
 
-find "$staging" -name '._*' -o -name '.DS_Store' | xargs rm -f 2>/dev/null || true
+find "$staging" \( -name '._*' -o -name '.DS_Store' \) -delete 2>/dev/null || true
 
 # Verify every copied Lua/JSON file by SHA-256 before swapping
 for rel in "${files[@]}"; do
