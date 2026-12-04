@@ -1,6 +1,6 @@
-# artistwallpaper.koplugin · 歌手歌词壁纸
+# artistwallpaper.koplugin · 乐队歌词壁纸
 
-面向 KOReader（Kindle 墨水屏）的歌手歌词壁纸插件：添加你喜欢的歌手，自动拉取 iTunes 热门 Top 10 单曲高清封面与精选流行歌词，在本地合成仿 `onepage.koplugin` 风格（上部专辑封面 + 专辑条 + 底部左栏歌词/歌手/歌名 + 底部右栏日历）的 16 级灰阶墨水屏壁纸，支持即时预览、安全接管屏保、手势绑定与在线更新。
+面向 KOReader（Kindle 墨水屏）的乐队歌词壁纸插件：添加你喜欢的乐队或歌手，优先从 iTunes 国区拉取热门 Top 10 单曲高清封面与精选流行歌词，在本地合成仿 `onepage.koplugin` 风格（上部专辑封面 + 专辑条 + 底部左栏歌词/歌手/歌名 + 底部右栏日历）的 16 级灰阶墨水屏壁纸，支持每天自动换图、即时预览、安全接管屏保、手势绑定与在线更新。
 
 <!-- strip-for-release:begin
      本节连同标记一起在打包时删除：图片指向仓库 img/，安装 zip 里没有它。

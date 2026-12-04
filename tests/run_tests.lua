@@ -254,7 +254,7 @@ test("validate_artist falls back from cn to us and reports not_found cleanly", f
     })
     assert_true(res.ok)
     assert_eq(res.country, "us")
-    assert_eq(#calls, 2)
+    assert_eq(#calls, 3) -- cn song -> cn musicArtist -> us song
 
     local missing = ITunes.validate_artist("不存在的歌手XYZ123", {
         country = "cn",
@@ -306,6 +306,56 @@ test("validate_artist resolves romanized US storefront tracks via musicArtist en
     assert_eq(#res.tracks, 2)
     assert_eq(res.tracks[1].artist_name, "赵雷")
     assert_eq(res.tracks[1].track_name, "我记得")
+end)
+
+test("validate_artist exhausts cn musicArtist+lookup before falling back to hk Traditional Chinese", function()
+    local hk_called = false
+    local res = ITunes.validate_artist("声音玩具", {
+        country = "cn",
+        http_get = function(url)
+            if url:find("country=hk", 1, true) then
+                hk_called = true
+                return {
+                    resultCount = 1,
+                    results = {
+                        {
+                            wrapperType = "track", kind = "song",
+                            trackId = 9, trackName = "沒有人能夠比我們更接近對方", artistName = "声音玩具",
+                            artistId = 1152923174, collectionName = "勞動之餘",
+                            artworkUrl100 = "https://is1-ssl.mzstatic.com/100x100bb.jpg",
+                        },
+                    },
+                }
+            elseif url:find("entity=song", 1, true) and url:find("search", 1, true) and url:find("country=cn", 1, true) then
+                return { resultCount = 0, results = {} }
+            elseif url:find("entity=musicArtist", 1, true) and url:find("country=cn", 1, true) then
+                return {
+                    resultCount = 1,
+                    results = {
+                        { wrapperType = "artist", artistType = "Artist", artistName = "声音玩具", artistId = 1152923174 },
+                    },
+                }
+            elseif url:find("lookup", 1, true) and url:find("id=1152923174", 1, true) and url:find("country=cn", 1, true) then
+                return {
+                    resultCount = 2,
+                    results = {
+                        { wrapperType = "artist", artistName = "声音玩具", artistId = 1152923174 },
+                        {
+                            wrapperType = "track", kind = "song",
+                            trackId = 10, trackName = "爱玲", artistName = "声音玩具",
+                            artistId = 1152923174, collectionName = "最美妙的旅行",
+                            artworkUrl100 = "https://is1-ssl.mzstatic.com/100x100bb.jpg",
+                        },
+                    },
+                }
+            end
+            return { resultCount = 0, results = {} }
+        end,
+    })
+    assert_true(res.ok)
+    assert_eq(res.country, "cn")
+    assert_false(hk_called, "must resolve cn before ever touching hk")
+    assert_eq(res.tracks[1].track_name, "爱玲")
 end)
 
 test("search_tracks short-circuits Pass 2 when all Pass 1 requests fail on network", function()

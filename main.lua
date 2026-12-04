@@ -339,13 +339,13 @@ function ArtistWallpaper:onDispatcherRegisterActions()
     Dispatcher:registerAction("artistwallpaper_generate", {
         category = "none",
         event = "ArtistWallpaperGenerate",
-        title = _("生成歌手歌词壁纸"),
+        title = _("生成乐队歌词壁纸"),
         general = true,
     })
     Dispatcher:registerAction("artistwallpaper_preview", {
         category = "none",
         event = "ArtistWallpaperPreview",
-        title = _("预览当前歌手歌词壁纸"),
+        title = _("预览当前乐队歌词壁纸"),
         general = true,
     })
 end
@@ -446,7 +446,7 @@ end
 function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec, on_cancel, silent)
     if self._busy then
         if not silent then
-            show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+            show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         end
         return false
     end
@@ -672,9 +672,9 @@ end
 function ArtistWallpaper:showAddArtistDialog()
     local dialog
     dialog = InputDialog:new{
-        title = _("添加歌手"),
+        title = _("添加乐队 / 歌手"),
         input = "",
-        input_hint = _("输入歌手名称（如：周杰伦、陈奕迅、Taylor Swift）"),
+        input_hint = _("输入乐队或歌手名称（如：声音玩具、赵雷、万能青年旅店）"),
         buttons = {
             {
                 {
@@ -840,7 +840,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
     -- advances the round-robin index in artists.json.
     if self._busy then
         if not silent then
-            show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+            show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         end
         return
     end
@@ -857,7 +857,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
         if not picked then
             if not silent then
                 UIManager:show(ConfirmBox:new{
-                    text = _("尚未添加任何歌手，是否现在添加一位歌手？"),
+                    text = _("尚未添加任何乐队/歌手，是否现在添加？"),
                     ok_text = _("去添加"),
                     ok_callback = function()
                         self:showAddArtistDialog()
@@ -874,7 +874,9 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
     util.makePath(output_dir)
     util.makePath(cover_dir)
 
-    local default_country = artist.country or Config.get("country")
+    -- Always honor user's default storefront (e.g. cn) first so previously hk-cached
+    -- artists automatically upgrade to Simplified Chinese cn tracks when available.
+    local default_country = Config.get("country") or artist.country
     local http_timeout = Config.get("http_timeout")
     local lyric_lines = Config.get("lyric_lines")
     local lyrics_source_mode = Config.get("lyrics_source_mode")
@@ -1098,7 +1100,7 @@ function ArtistWallpaper:_open_image_preview(png_path, title_text)
         local viewer = ImageViewer:new{
             image = img,
             image_disposable = true,
-            title_text = title_text or _("歌手歌词壁纸预览"),
+            title_text = title_text or _("乐队歌词壁纸预览"),
             with_title_bar = true,
             fullscreen = true,
         }
@@ -1115,7 +1117,7 @@ end
 function ArtistWallpaper:previewLatestWallpaper()
     local png = Config.get_latest_wallpaper_path()
     local saved = load_last_render_meta()
-    local title = saved and saved.meta and Layout.attribution_text(saved.meta) or _("歌手歌词壁纸")
+    local title = saved and saved.meta and Layout.attribution_text(saved.meta) or _("乐队歌词壁纸")
     self:_open_image_preview(png, title)
 end
 
@@ -1127,7 +1129,7 @@ function ArtistWallpaper:applyLatestAsScreensaver()
     end
     Config.set("overwrite_screensaver", true)
     self:_ensure_screensaver_settings(true)
-    show_toast(_("已将当前歌手歌词壁纸设为 KOReader 屏保"), 3)
+    show_toast(_("已将当前乐队歌词壁纸设为 KOReader 屏保"), 3)
 end
 
 ----------------------------------------------------------------------
@@ -1143,7 +1145,7 @@ local function show_update_restart(message)
     elseif update_needs_restart == "sync_error" then
         UIManager:askForRestart(_("新版文件已替换，但磁盘写入未能确认。旧版备份已保留，请重启 KOReader 后检查。"))
     else
-        UIManager:askForRestart(message or _("歌手歌词壁纸已安装新版，重启 KOReader 后生效。"))
+        UIManager:askForRestart(message or _("乐队歌词壁纸已安装新版，重启 KOReader 后生效。"))
     end
 end
 
@@ -1175,7 +1177,7 @@ end
 function ArtistWallpaper:_install_plugin_update(Update, paths, release)
     if self._stopped or update_needs_restart then return end
     if self._busy then
-        show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+        show_toast(_("乐队歌词壁纸任务正在进行中，请稍候…"), 2)
         return
     end
     if not is_network_available() then
@@ -1209,7 +1211,7 @@ function ArtistWallpaper:_install_plugin_update(Update, paths, release)
 
             if status == "installed" then
                 logger.info("artistwallpaper: 插件已更新到", release.version)
-                show_update_restart(_("歌手歌词壁纸已安装 ") .. release.version .. _("，重启 KOReader 后生效。"))
+                show_update_restart(_("乐队歌词壁纸已安装 ") .. release.version .. _("，重启 KOReader 后生效。"))
             elseif update_needs_restart then
                 show_update_restart()
             else
@@ -1263,7 +1265,7 @@ function ArtistWallpaper:checkPluginUpdate()
             local release = Update.parse_result(status)
             if release then
                 logger.info("artistwallpaper: 发现新版本", release.version, "当前", current_version)
-                local text = _("发现歌手歌词壁纸新版本 ") .. release.version
+                local text = _("发现乐队歌词壁纸新版本 ") .. release.version
                     .. "\n" .. _("当前版本 ") .. current_version
                 if release.notes ~= "" then
                     text = text .. "\n\n" .. release.notes
@@ -1281,7 +1283,7 @@ function ArtistWallpaper:checkPluginUpdate()
                 }
                 UIManager:show(self._update_dialog)
             elseif status == "current" then
-                show_toast(_("歌手歌词壁纸已是最新版 ") .. current_version, 3)
+                show_toast(_("乐队歌词壁纸已是最新版 v") .. current_version, 3)
             else
                 logger.warn("artistwallpaper: 检查更新失败", tostring(status))
                 show_toast(_("检查更新失败：") .. update_error_zh(status), 4)
@@ -1357,7 +1359,8 @@ function ArtistWallpaper:_diagnostics_text()
         Config.get("last_auto_date"), file_exists(latest_png)
     )
     local lines = {
-        _("已添加歌手数：") .. tostring(#artists),
+        _("当前版本：v") .. tostring(self:_plugin_version() or "unknown"),
+        _("已添加乐队/歌手数：") .. tostring(#artists),
         _("输出目录：") .. Config.get_output_dir(),
         _("每天自动换一张：") .. (Config.get("auto_daily_update") and _("开") or _("关")),
         _("今日更新状态：") .. (need_today and (_("待更新 (") .. today_str .. ")") or (_("已更新 (") .. today_str .. ")")),
@@ -1446,7 +1449,7 @@ end
 
 function ArtistWallpaper:addToMainMenu(menu_items)
     menu_items.artistwallpaper = {
-        text = _("歌手歌词壁纸"),
+        text = _("乐队歌词壁纸"),
         sorting_hint = "tools",
         sub_item_table = {
             {
@@ -1467,19 +1470,19 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                 end,
             },
             {
-                text = _("生成一张歌手歌词壁纸"),
+                text = _("生成一张乐队歌词壁纸"),
                 callback = function()
                     self:generateWallpaper()
                 end,
             },
             {
-                text = _("添加歌手"),
+                text = _("添加乐队 / 歌手"),
                 callback = function()
                     self:showAddArtistDialog()
                 end,
             },
             {
-                text = _("管理已添加歌手"),
+                text = _("管理已添加乐队 / 歌手"),
                 sub_item_table_func = function()
                     return self:_build_artists_submenu()
                 end,
@@ -1491,7 +1494,13 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                 end,
             },
             {
-                text = _("检查插件更新"),
+                text_func = function()
+                    local ver = self:_plugin_version()
+                    if ver and ver ~= "" then
+                        return _("检查插件更新 (v") .. ver .. ")"
+                    end
+                    return _("检查插件更新")
+                end,
                 callback = function()
                     self:checkPluginUpdate()
                 end,
