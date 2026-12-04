@@ -1,5 +1,5 @@
 --[[
-歌手歌词壁纸 (ArtistWallpaper) — KOReader 插件
+乐队歌词壁纸 (ArtistWallpaper) — KOReader 插件
 
 核心功能：
 - 手动添加/管理喜欢的歌手（添加时通过 iTunes Search API 校验是否存在有效单曲）；
