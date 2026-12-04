@@ -42,7 +42,14 @@ local ArtistWallpaper = WidgetContainer:extend{
 
 local WORKER_POLL_INTERVAL = 0.15
 local UPDATE_TIMEOUT = 60
+local INIT_DELAY = 8          -- 启动后首次自动检查延迟（秒）
+local CHECK_INTERVAL = 5 * 60 -- 周期兜底检查（秒），唤醒跨日时立即触发
+local MAX_RETRIES = 6         -- Wi-Fi 重连退避最大轮数
+local RETRY_BASE = 10         -- 退避基数（秒）
+local RETRY_MAX = 120         -- 单次退避上限（秒）
 
+local active_instance = nil
+local scheduler_callback = nil
 local update_startup_checked = false
 local update_needs_restart = false
 local update_recovery_path = nil
@@ -60,6 +67,14 @@ local function is_network_available()
     if NetworkMgr and NetworkMgr.isConnected then
         local ok, connected = pcall(NetworkMgr.isConnected, NetworkMgr)
         if ok then return connected == true end
+    end
+    return true
+end
+
+local function is_wifi_on()
+    if NetworkMgr and NetworkMgr.isWifiOn then
+        local ok, on = pcall(NetworkMgr.isWifiOn, NetworkMgr)
+        if ok then return on == true end
     end
     return true
 end
@@ -138,7 +153,42 @@ end
 -- Lifecycle & Dispatcher registration
 ----------------------------------------------------------------------
 
+local function schedule_next_auto_check()
+    if scheduler_callback then
+        UIManager:unschedule(scheduler_callback)
+        scheduler_callback = nil
+    end
+    local instance = active_instance
+    if not instance or instance._stopped or update_needs_restart then return end
+
+    local now = os.time()
+    local delay
+    for _, key in ipairs({ "_startup_at", "_retry_at", "_loop_at" }) do
+        local deadline = instance[key]
+        if deadline then
+            local wait = deadline - now
+            if not delay or wait < delay then delay = wait end
+        end
+    end
+    if not delay then return end
+
+    scheduler_callback = function()
+        scheduler_callback = nil
+        local current = active_instance
+        if current and not current._stopped and not update_needs_restart then
+            current:_process_scheduled_work()
+        end
+        schedule_next_auto_check()
+    end
+    UIManager:scheduleIn(math.max(0, delay), scheduler_callback)
+end
+
 function ArtistWallpaper:init()
+    if active_instance and active_instance ~= self then
+        active_instance:_stop_scheduler()
+    end
+    active_instance = self
+
     self._stopped = false
     self._busy = false
     self._worker = nil
@@ -164,6 +214,99 @@ function ArtistWallpaper:init()
             end
         end)
     end
+
+    if not update_needs_restart then
+        local now = os.time()
+        self._startup_at = now + INIT_DELAY
+        self._retry_at = nil
+        self._retry_attempt = nil
+        self._loop_at = now + CHECK_INTERVAL
+        schedule_next_auto_check()
+    end
+end
+
+function ArtistWallpaper:_stop_scheduler()
+    self._startup_at = nil
+    self._retry_at = nil
+    self._retry_attempt = nil
+    self._loop_at = nil
+    if active_instance == self then
+        active_instance = nil
+        if scheduler_callback then
+            UIManager:unschedule(scheduler_callback)
+            scheduler_callback = nil
+        end
+    end
+end
+
+function ArtistWallpaper:_cancel_auto_retry()
+    self._retry_at = nil
+    self._retry_attempt = nil
+    schedule_next_auto_check()
+end
+
+function ArtistWallpaper:_schedule_auto_retry(attempt)
+    if self._stopped or active_instance ~= self or self._retry_at then return end
+    attempt = tonumber(attempt) or 0
+    if attempt >= MAX_RETRIES then
+        logger.warn("artistwallpaper: 每日自动更新重试耗尽，等待下次周期检查")
+        return
+    end
+    local delay = math.min(RETRY_BASE * (2 ^ attempt), RETRY_MAX)
+    self._retry_at = os.time() + delay
+    self._retry_attempt = attempt + 1
+    schedule_next_auto_check()
+end
+
+function ArtistWallpaper:_process_scheduled_work()
+    local now = os.time()
+    local should_check = false
+    if self._startup_at and self._startup_at <= now then
+        self._startup_at = nil
+        should_check = true
+    end
+    if self._loop_at and self._loop_at <= now then
+        self._loop_at = now + CHECK_INTERVAL
+        should_check = true
+    end
+    if self._retry_at and self._retry_at <= now then
+        local attempt = self._retry_attempt or 1
+        self._retry_at = nil
+        self._retry_attempt = nil
+        self:_check_daily_auto(attempt)
+        return
+    end
+    if should_check then
+        self:_check_daily_auto(0)
+    end
+end
+
+function ArtistWallpaper:_check_daily_auto(retry_attempt)
+    if self._stopped or update_needs_restart or self._busy then return end
+    if Config.get("auto_daily_update") ~= true then return end
+
+    local has_png = file_exists(Config.get_latest_wallpaper_path())
+    local need_update = Config.should_auto_update_today(Config.get("last_auto_date"), has_png)
+    if not need_update then
+        self:_cancel_auto_retry()
+        return
+    end
+
+    local artists = Config.list_artists()
+    if #artists == 0 then return end
+
+    if not is_network_available() then
+        if is_wifi_on() then
+            self:_schedule_auto_retry(retry_attempt or 0)
+        end
+        return
+    end
+
+    self:generateWallpaper(nil, {
+        silent = true,
+        is_auto = true,
+        retry_attempt = retry_attempt or 0,
+    })
 end
 
 function ArtistWallpaper:onDispatcherRegisterActions()
@@ -245,6 +388,7 @@ end
 
 function ArtistWallpaper:onCloseWidget()
     self._stopped = true
+    self:_stop_scheduler()
     if self._update_dialog then
         UIManager:close(self._update_dialog)
         self._update_dialog = nil
@@ -254,6 +398,7 @@ end
 
 function ArtistWallpaper:stopPlugin()
     self._stopped = true
+    self:_stop_scheduler()
     self:_cancel_worker()
     self:_restore_screensaver_settings(false)
 end
@@ -273,13 +418,17 @@ end
 -- Non-blocking subprocess runner (aligned with onepage.koplugin)
 ----------------------------------------------------------------------
 
-function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec, on_cancel)
+function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_sec, on_cancel, silent)
     if self._busy then
-        show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+        if not silent then
+            show_toast(_("歌手歌词壁纸任务正在进行中，请稍候…"), 2)
+        end
         return false
     end
     if not is_network_available() then
-        show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+        if not silent then
+            show_toast(_("当前未连接网络，请先开启 Wi-Fi 后重试"), 3)
+        end
         return false
     end
 
@@ -331,7 +480,9 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
         os.remove(result_file)
         self._busy = false
         self:_dismiss_loading()
-        show_toast(_("无法启动后台网络任务，请稍后重试"), 3)
+        if not silent then
+            show_toast(_("无法启动后台网络任务，请稍后重试"), 3)
+        end
         return false
     end
 
@@ -643,18 +794,29 @@ end
 -- Generate, render, preview, and apply wallpaper
 ----------------------------------------------------------------------
 
-function ArtistWallpaper:generateWallpaper(specific_artist)
+function ArtistWallpaper:generateWallpaper(specific_artist, opts)
+    opts = opts or {}
+    local silent = opts.silent == true
+    local is_auto = opts.is_auto == true
+    local retry_attempt = tonumber(opts.retry_attempt) or 0
+
+    if not is_auto then
+        self:_cancel_auto_retry()
+    end
+
     local artist = specific_artist
     if not artist then
-        local picked, err = Config.pick_artist()
+        local picked = Config.pick_artist()
         if not picked then
-            UIManager:show(ConfirmBox:new{
-                text = _("尚未添加任何歌手，是否现在添加一位歌手？"),
-                ok_text = _("去添加"),
-                ok_callback = function()
-                    self:showAddArtistDialog()
-                end,
-            })
+            if not silent then
+                UIManager:show(ConfirmBox:new{
+                    text = _("尚未添加任何歌手，是否现在添加一位歌手？"),
+                    ok_text = _("去添加"),
+                    ok_callback = function()
+                        self:showAddArtistDialog()
+                    end,
+                })
+            end
             return
         end
         artist = picked
@@ -677,7 +839,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
     local cover_path = util.joinPath(cover_dir, string.format("cover_%d.img", now))
 
     self:_run_async(
-        string.format(_("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
+        silent and nil or string.format(_("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
         function()
             math.randomseed(os.time() + (tonumber(artist.artist_id) or 0) % 997)
             local ITunes = dofile(PLUGIN_DIR .. "api/itunes.lua")
@@ -738,7 +900,12 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
             if not res.ok then
                 os.remove(cover_path)
                 self._last_status = res.reason
-                show_toast(_("生成失败：") .. error_to_zh(res.reason), 4)
+                if is_auto then
+                    logger.warn("artistwallpaper: 每日自动更新失败", tostring(res.reason))
+                    self:_schedule_auto_retry(retry_attempt)
+                elseif not silent then
+                    show_toast(_("生成失败：") .. error_to_zh(res.reason), 4)
+                end
                 return
             end
 
@@ -763,7 +930,8 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
                 track_name = track.track_name or "",
                 collection_name = track.collection_name or "",
             }
-            local archive_path = util.joinPath(output_dir, string.format("artist_%d.png", os.time()))
+            local gen_ts = os.time()
+            local archive_path = util.joinPath(output_dir, string.format("artist_%d.png", gen_ts))
             local display_dir = Config.get_display_dir()
 
             local ok, composed_or_err = Wallpaper.compose({
@@ -776,11 +944,16 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
                 height = Config.get("resolution_height"),
                 style = Config.get("style"),
                 contrast = Config.get("contrast"),
+                timestamp = gen_ts,
             })
 
             if not ok then
                 self._last_status = "render_failed:" .. tostring(composed_or_err)
-                show_toast(_("壁纸合成失败：") .. tostring(composed_or_err), 4)
+                if is_auto then
+                    logger.warn("artistwallpaper: 每日自动合成失败", tostring(composed_or_err))
+                elseif not silent then
+                    show_toast(_("壁纸合成失败：") .. tostring(composed_or_err), 4)
+                end
                 return
             end
 
@@ -791,7 +964,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
                 lyrics_source = res.lyrics_source or "",
                 meta = meta,
                 output_path = archive_path,
-                generated_at = os.time(),
+                generated_at = gen_ts,
             })
 
             local applied_screensaver = false
@@ -799,8 +972,17 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
                 applied_screensaver = self:_ensure_screensaver_settings(false)
             end
 
+            -- Mark today as updated so the daily scheduler won't overwrite a fresh render
+            Config.set("last_auto_date", Config.beijing_today_str(gen_ts))
+            self:_cancel_auto_retry()
+
             self._last_status = "ok"
             local title_line = Layout.attribution_text(meta)
+            if silent then
+                logger.info("artistwallpaper: 今日自动壁纸已更新", title_line)
+                return
+            end
+
             local status_suffix = applied_screensaver and _("（已设为屏保）") or _("（已保存）")
             if not res.lyrics_text or res.lyrics_text == "" then
                 status_suffix = status_suffix .. _(" · 未匹配到歌词，已使用封面版式")
@@ -820,7 +1002,8 @@ function ArtistWallpaper:generateWallpaper(specific_artist)
         function()
             os.remove(cover_path)
             os.remove(cover_path .. ".tmp")
-        end
+        end,
+        silent
     )
 end
 
@@ -1121,9 +1304,15 @@ end
 function ArtistWallpaper:_diagnostics_text()
     local artists = Config.list_artists()
     local saved = load_last_render_meta()
+    local latest_png = Config.get_latest_wallpaper_path()
+    local need_today, today_str = Config.should_auto_update_today(
+        Config.get("last_auto_date"), file_exists(latest_png)
+    )
     local lines = {
         _("已添加歌手数：") .. tostring(#artists),
         _("输出目录：") .. Config.get_output_dir(),
+        _("每天自动换一张：") .. (Config.get("auto_daily_update") and _("开") or _("关")),
+        _("今日更新状态：") .. (need_today and (_("待更新 (") .. today_str .. ")") or (_("已更新 (") .. today_str .. ")")),
         _("自动覆盖屏保：") .. (Config.get("overwrite_screensaver") and _("开") or _("关")),
         _("壁纸样式：") .. label_without_hint(Config.WALLPAPER_STYLES, Config.get("style"))
             .. " / " .. label_without_hint(Config.CONTRAST_MODES, Config.get("contrast")),
@@ -1132,8 +1321,8 @@ function ArtistWallpaper:_diagnostics_text()
         _("默认区服：") .. tostring(Config.get("country")),
         _("抽取方式：") .. label_without_hint(Config.PICK_MODES, Config.get("artist_pick_mode")),
         _("网络状态：") .. (is_network_available() and _("已连接") or _("未连接")),
+        _("最近状态：") .. tostring(self._last_status or "-"),
     }
-    local latest_png = Config.get_latest_wallpaper_path()
     local attrs = has_lfs and lfs.attributes(latest_png)
     if attrs and attrs.mode == "file" then
         lines[#lines + 1] = _("当前屏保图：") .. tostring(math.floor(attrs.size / 1024)) .. " KB"
@@ -1251,6 +1440,23 @@ function ArtistWallpaper:addToMainMenu(menu_items)
             {
                 text = _("设置"),
                 sub_item_table = {
+                    {
+                        text = _("每天自动换一张"),
+                        checked_func = function()
+                            return Config.get("auto_daily_update") == true
+                        end,
+                        callback = function()
+                            local next_val = not (Config.get("auto_daily_update") == true)
+                            Config.set("auto_daily_update", next_val)
+                            if next_val then
+                                show_toast(_("已开启每天自动换一张（按北京时间跨日更新）"), 3)
+                                self:_check_daily_auto(0)
+                            else
+                                self:_cancel_auto_retry()
+                                show_toast(_("已关闭每日自动更新，仍可手动生成"), 2)
+                            end
+                        end,
+                    },
                     {
                         text = _("生成后自动覆盖屏保"),
                         checked_func = function()

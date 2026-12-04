@@ -141,6 +141,28 @@ test("artists.json CRUD and random/round_robin picking", function()
     os.remove(tmp_path)
 end)
 
+test("beijing_today_str and should_auto_update_today handle UTC+8 midnight rollover", function()
+    -- 2026-12-03 15:59:59 UTC == 2026-12-03 23:59:59 Beijing time
+    local before_midnight = 1796313599
+    -- 2026-12-03 16:00:00 UTC == 2026-12-04 00:00:00 Beijing time
+    local after_midnight = 1796313600
+
+    assert_eq(Config.beijing_today_str(before_midnight), "20261203")
+    assert_eq(Config.beijing_today_str(after_midnight), "20261204")
+
+    local need1, d1 = Config.should_auto_update_today("20261203", true, before_midnight)
+    assert_false(need1)
+    assert_eq(d1, "20261203")
+
+    local need2, d2 = Config.should_auto_update_today("20261203", true, after_midnight)
+    assert_true(need2)
+    assert_eq(d2, "20261204")
+
+    -- Missing wallpaper file forces update even when date matches
+    local need3 = Config.should_auto_update_today("20261203", false, before_midnight)
+    assert_true(need3)
+end)
+
 print("=== 4. iTunes Search API matching & fallback ===")
 test("country fallback order starts with preferred country", function()
     local o1 = ITunes.build_country_order("cn")

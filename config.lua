@@ -105,6 +105,8 @@ end
 Config.DEFAULTS = {
     output_dir = default_output_dir(),
     overwrite_screensaver = true,
+    auto_daily_update = true,
+    last_auto_date = "",
     auto_preview = true,
     lyric_lines = 3,          -- 2, 3, 4, or "auto"
     lyrics_source_mode = "auto", -- "auto", "netease", "lrclib"
@@ -239,6 +241,19 @@ end
 
 function Config.get_latest_wallpaper_path()
     return join_path(Config.get_display_dir(), "wallpaper.png")
+end
+
+-- Beijing time (UTC+8) compact date string "YYYYMMDD", aligned with onepage.koplugin.
+function Config.beijing_today_str(now_ts)
+    local t = os.date("!*t", (tonumber(now_ts) or os.time()) + 8 * 3600)
+    return string.format("%04d%02d%02d", t.year, t.month, t.day)
+end
+
+-- True when the automatic daily scheduler should fetch a fresh wallpaper for today.
+function Config.should_auto_update_today(last_auto_date, has_wallpaper, now_ts)
+    local today = Config.beijing_today_str(now_ts)
+    if not has_wallpaper then return true, today end
+    return tostring(last_auto_date or "") ~= today, today
 end
 
 function Config.get_artists_path(override_path)
