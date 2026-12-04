@@ -118,7 +118,7 @@ local function file_exists(path)
 end
 
 local function last_render_meta_path()
-    return util.joinPath(Config.get_output_dir(), "last_render.json")
+    return Config.join_path(Config.get_output_dir(), "last_render.json")
 end
 
 local function save_last_render_meta(meta_tbl)
@@ -156,7 +156,7 @@ local function cleanup_stale_temp_files()
     if lfs.attributes(out_dir, "mode") == "directory" then
         for name in lfs.dir(out_dir) do
             if name:match("^%.worker_.*%.json$") or name:match("%.tmp$") or name:match("^%._") then
-                local p = util.joinPath(out_dir, name)
+                local p = Config.join_path(out_dir, name)
                 if lfs.attributes(p, "mode") == "file" then os.remove(p) end
             end
         end
@@ -165,7 +165,7 @@ local function cleanup_stale_temp_files()
     if lfs.attributes(cover_dir, "mode") == "directory" then
         for name in lfs.dir(cover_dir) do
             if name:match("^cover_%d+%.img") or name:match("%.tmp$") or name:match("^%._") then
-                local p = util.joinPath(cover_dir, name)
+                local p = Config.join_path(cover_dir, name)
                 if lfs.attributes(p, "mode") == "file" then os.remove(p) end
             end
         end
@@ -463,7 +463,7 @@ function ArtistWallpaper:_run_async(loading_text, child_task, on_done, timeout_s
     local out_dir = Config.get_output_dir()
     util.makePath(out_dir)
     worker_seq = worker_seq + 1
-    local result_file = util.joinPath(out_dir, string.format(".worker_%d_%d.json", os.time(), worker_seq))
+    local result_file = Config.join_path(out_dir, string.format(".worker_%d_%d.json", os.time(), worker_seq))
     os.remove(result_file)
 
     self._busy = true
@@ -673,6 +673,7 @@ function ArtistWallpaper:showAddArtistDialog()
     local dialog
     dialog = InputDialog:new{
         title = _("添加歌手"),
+        input = "",
         input_hint = _("输入歌手名称（如：周杰伦、陈奕迅、Taylor Swift）"),
         buttons = {
             {
@@ -687,14 +688,20 @@ function ArtistWallpaper:showAddArtistDialog()
                     text = _("校验并添加"),
                     is_enter_default = true,
                     callback = function()
-                        local raw_name = dialog:getInputText() or ""
-                        local name = raw_name:match("^%s*(.-)%s*$") or ""
-                        UIManager:close(dialog)
-                        if name == "" then
-                            show_toast(_("请输入有效的歌手名称"), 2)
-                            return
+                        local ok, err = pcall(function()
+                            local raw_name = dialog:getInputText() or ""
+                            local name = raw_name:match("^%s*(.-)%s*$") or ""
+                            UIManager:close(dialog)
+                            if name == "" then
+                                show_toast(_("请输入有效的歌手名称"), 2)
+                                return
+                            end
+                            self:_validate_and_add_artist(name)
+                        end)
+                        if not ok then
+                            logger.err("artistwallpaper: 添加歌手异常", tostring(err))
+                            show_toast(_("添加歌手时发生异常：") .. tostring(err), 4)
                         end
-                        self:_validate_and_add_artist(name)
                     end,
                 },
             },
@@ -877,7 +884,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
 
     local now = os.time()
     local seed_salt = worker_seq + 1
-    local cover_path = util.joinPath(cover_dir, string.format("cover_%d_%d.img", now, seed_salt))
+    local cover_path = Config.join_path(cover_dir, string.format("cover_%d_%d.img", now, seed_salt))
 
     self:_run_async(
         silent and nil or string.format(_("正在为「%s」抽取热门单曲与精选歌词…"), artist.artist_name),
@@ -958,7 +965,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
             self._last_track_id = track.track_id
 
             -- Keep a single stable cover file for offline style/contrast re-render
-            local latest_cover = util.joinPath(cover_dir, "latest_cover.img")
+            local latest_cover = Config.join_path(cover_dir, "latest_cover.img")
             if res.cover_path and file_exists(res.cover_path) then
                 os.remove(latest_cover)
                 if os.rename(res.cover_path, latest_cover) then
@@ -972,7 +979,7 @@ function ArtistWallpaper:generateWallpaper(specific_artist, opts)
                 collection_name = track.collection_name or "",
             }
             local gen_ts = os.time()
-            local archive_path = util.joinPath(output_dir, string.format("artist_%d.png", gen_ts))
+            local archive_path = Config.join_path(output_dir, string.format("artist_%d.png", gen_ts))
             local display_dir = Config.get_display_dir()
 
             local ok, composed_or_err = Wallpaper.compose({
@@ -1056,7 +1063,7 @@ function ArtistWallpaper:_rerender_latest_offline()
         and saved.cover_path or nil
     local archive_path = saved.output_path
     if type(archive_path) ~= "string" or archive_path == "" then
-        archive_path = util.joinPath(Config.get_output_dir(), string.format("artist_%d.png", os.time()))
+        archive_path = Config.join_path(Config.get_output_dir(), string.format("artist_%d.png", os.time()))
     end
     local ok = Wallpaper.compose({
         cover_path = cover,
@@ -1443,6 +1450,23 @@ function ArtistWallpaper:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table = {
             {
+                text = _("自动配置屏保"),
+                checked_func = function()
+                    return Config.get("overwrite_screensaver") == true
+                end,
+                callback = function()
+                    local enabled = not (Config.get("overwrite_screensaver") == true)
+                    if enabled then
+                        self:_ensure_screensaver_settings(true)
+                        Config.set("overwrite_screensaver", true)
+                        show_toast(_("已启用自动配置屏保"), 3)
+                    else
+                        self:_restore_screensaver_settings(true)
+                        show_toast(_("已停用，屏保设置已恢复"), 3)
+                    end
+                end,
+            },
+            {
                 text = _("生成一张歌手歌词壁纸"),
                 callback = function()
                     self:generateWallpaper()
@@ -1464,12 +1488,6 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                 text = _("预览最近生成的壁纸"),
                 callback = function()
                     self:previewLatestWallpaper()
-                end,
-            },
-            {
-                text = _("将当前壁纸设为屏保"),
-                callback = function()
-                    self:applyLatestAsScreensaver()
                 end,
             },
             {
@@ -1495,23 +1513,6 @@ function ArtistWallpaper:addToMainMenu(menu_items)
                             else
                                 self:_cancel_auto_retry()
                                 show_toast(_("已关闭每日自动更新，仍可手动生成"), 2)
-                            end
-                        end,
-                    },
-                    {
-                        text = _("生成后自动覆盖屏保"),
-                        checked_func = function()
-                            return Config.get("overwrite_screensaver") == true
-                        end,
-                        callback = function()
-                            local next_val = not (Config.get("overwrite_screensaver") == true)
-                            if next_val then
-                                Config.set("overwrite_screensaver", true)
-                                self:_ensure_screensaver_settings(true)
-                                show_toast(_("已开启自动覆盖屏保"), 2)
-                            else
-                                self:_restore_screensaver_settings(true)
-                                show_toast(_("已关闭，原屏保设置已恢复"), 3)
                             end
                         end,
                     },

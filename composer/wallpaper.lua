@@ -23,6 +23,7 @@ if not has_lfs then
 end
 local has_logger, logger = pcall(require, "logger")
 local has_util, util = pcall(require, "util")
+local has_ffiutil, ffiutil = pcall(require, "ffi/util")
 
 local Wallpaper = {
     MAX_SOURCE_BYTES = 8 * 1024 * 1024,
@@ -46,10 +47,17 @@ end
 local function round(v) return math.floor(v + 0.5) end
 
 local function join_path(...)
-    if has_util and util and util.joinPath then
-        return util.joinPath(...)
-    end
     local parts = { ... }
+    if has_ffiutil and ffiutil and ffiutil.joinPath then
+        local acc
+        for i = 1, #parts do
+            local p = tostring(parts[i] or "")
+            if p ~= "" then
+                acc = acc and ffiutil.joinPath(acc, p) or p
+            end
+        end
+        return acc or ""
+    end
     local out = {}
     for i = 1, #parts do
         local p = tostring(parts[i] or "")

@@ -63,6 +63,15 @@ for _, rel in ipairs(lua_files) do
     end)
 end
 
+test("no plugin file calls nonexistent util.joinPath (KOReader puts joinPath on ffi/util)", function()
+    for _, rel in ipairs(lua_files) do
+        local f = io.open(ROOT .. rel, "rb")
+        local src = f and f:read("*a") or ""
+        if f then f:close() end
+        assert_false(src:find("%f[%w_]util%.joinPath") ~= nil, rel .. " must not call util.joinPath")
+    end
+end)
+
 print("=== 2. HTTP & JSON helpers ===")
 test("url_encode encodes UTF-8 Chinese and spaces", function()
     assert_eq(Http.url_encode("周杰伦"), "%E5%91%A8%E6%9D%B0%E4%BC%A6")
