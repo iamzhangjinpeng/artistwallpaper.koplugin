@@ -541,6 +541,50 @@ test("fetch_from_netease probes up to 5 matched candidates and skips unrelated c
     assert_eq(table.concat(probed, ","), "1,2,3,4,5")
 end)
 
+test("NetEase matches cross-language title via duration/transNames (旅行团乐队 Song of Lost)", function()
+    local search = {
+        result = { songs = {
+            { id = 3326395011, name = "逝去的歌（Live）", transNames = { "Song of lost (Live)" }, duration = 346930,
+              artists = { { name = "旅行团乐队" } } },
+            { id = 486999662, name = "永远都会在", duration = 282000, artists = { { name = "旅行团乐队" } } },
+            { id = 36199725, name = "逝去的歌", duration = 294366, artists = { { name = "旅行团乐队" } } },
+        } },
+    }
+    local ids = Lyrics.rank_netease_song_ids(search, "旅行团乐队", "Song of Lost", 5, 294367)
+    assert_eq(ids[1], 36199725, "studio version matched by duration must rank first")
+    assert_eq(ids[2], 3326395011, "live version matched by transNames second")
+    assert_eq(#ids, 2)
+
+    local probed = {}
+    local raw, src = Lyrics.fetch_from_netease("旅行团乐队", "Song of Lost", {
+        duration_ms = 294367,
+        http_get = function(url)
+            if url:find("search/get", 1, true) then return search end
+            probed[#probed + 1] = url:match("id=(%d+)")
+            return { lrc = { lyric = "[00:05.49]像 一阵春风吹过我的侧脸\n[00:10.20]像 一场细雨落在我的鞋尖\n" } }
+        end,
+    })
+    assert_true(raw ~= nil)
+    assert_eq(src, "netease")
+    assert_eq(probed[1], "36199725")
+end)
+
+test("English credit lines like 'Vocalist: X' and AI-usage notices are filtered", function()
+    assert_true(Lyrics.is_filtered_line("Vocalist: Kong Cicada", 30))
+    assert_true(Lyrics.is_filtered_line("String Arrangement: Oldbanana", 31))
+    assert_true(Lyrics.is_filtered_line("Recording Engineer: Yang Dong", 32))
+    assert_true(Lyrics.is_filtered_line("未经授权，本作品禁止用于人工智能训练", 33))
+    assert_false(Lyrics.is_filtered_line("像 一阵春风吹过我的侧脸", 40))
+end)
+
+test("LRCLIB rejects a same-titled song by an unrelated artist with wrong duration", function()
+    local raw = Lyrics.pick_lrclib_entry({
+        { trackName = "Song of Lost", artistName = "Love and Deepspace", duration = 61,
+          syncedLyrics = "[00:02.41] Hanklidin nongsh* mun" },
+    }, "旅行团乐队", "Song of Lost", 294367)
+    assert_eq(raw, nil)
+end)
+
 test("fetch_and_select falls back to NetEase when LRCLIB returns empty", function()
     local res = Lyrics.fetch_and_select({
         artist_name = "周杰伦",

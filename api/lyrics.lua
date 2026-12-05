@@ -202,7 +202,9 @@ local CREDIT_KEYWORDS = {
     "出品", "发行", "版权", "策划", "统筹", "文案", "封面", "鸣谢",
     "词：", "曲：", "词:", "曲:", "词/", "曲/", "编：", "编:",
     "原唱", "翻唱", "演唱", "人声", "合声", "后期", "总监",
-    "未经许可", "不得翻唱", "纯音乐", "请欣赏", "qq音乐", "网易云", "酷狗",
+    "未经许可", "未经授权", "人工智能", "不得翻唱", "纯音乐", "请欣赏", "qq音乐", "网易云", "酷狗",
+    "vocalist:", "keyboard:", "arrangement:", "orchestra:", "engineer:",
+    "mixing/mastering", "audio editing:", "string arrangement",
     "lyrics by", "lyricist", "composed by", "composer", "arranged by",
     "arranger", "produced by", "producer", "mixed by", "mastered by",
     "recorded by", "guitar:", "bass:", "drums:", "vocal:", "piano:",
@@ -710,6 +712,7 @@ function Lyrics.pick_lrclib_entry(results, artist_name, track_name, duration_ms)
                 if synced then score = score + 30 end
                 if target_sec and tonumber(item.duration) then
                     local diff = math.abs(tonumber(item.duration) - target_sec)
+                    if diff > 30 and artist_sim == 0 then goto continue end
                     if diff <= 3 then score = score + 20
                     elseif diff <= 10 then score = score + 10
                     elseif diff > 30 then score = score - 20 end
@@ -718,6 +721,7 @@ function Lyrics.pick_lrclib_entry(results, artist_name, track_name, duration_ms)
                     best_score = score
                     best = item
                 end
+                ::continue::
             end
         end
     end
@@ -809,13 +813,15 @@ end
 -- Rank up to `max_count` matching NetEase song IDs from search response.
 -- NetEase sometimes returns empty `lrc.lyric` for copyright-locked studio IDs
 -- while a sibling edition/live ID in the same search result carries full LRC.
-function Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, max_count)
+function Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, max_count, duration_ms)
     if type(search_data) ~= "table" or type(search_data.result) ~= "table" then return {} end
     local songs = search_data.result.songs
     if type(songs) ~= "table" or #songs == 0 then return {} end
 
     local clean_title = Lyrics.clean_track_title(track_name)
     local has_artist_query = trim(artist_name) ~= ""
+    local target_ms = tonumber(duration_ms)
+    if target_ms and target_ms <= 0 then target_ms = nil end
     local scored = {}
 
     for idx, song in ipairs(songs) do
@@ -824,11 +830,31 @@ function Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, max_
                 match_similarity(track_name, song.name or ""),
                 match_similarity(clean_title, song.name or "")
             )
+            -- NetEase often stores the English / alternate title only in transNames or alias
+            -- (e.g. name="逝去的歌", transNames={"Song of lost"}).
+            for _, key in ipairs({ "transNames", "alias" }) do
+                if type(song[key]) == "table" then
+                    for _, alt in ipairs(song[key]) do
+                        if type(alt) == "string" then
+                            title_sim = math.max(title_sim,
+                                match_similarity(track_name, alt),
+                                match_similarity(clean_title, alt))
+                        end
+                    end
+                end
+            end
             local artist_sim = 0
             if type(song.artists) == "table" then
                 for _, ar in ipairs(song.artists) do
                     artist_sim = math.max(artist_sim, match_similarity(artist_name, ar.name or ""))
                 end
+            end
+            -- Cross-language titles (iTunes en vs NetEase zh): same artist and a near-identical
+            -- duration (<= 2s) identifies the same studio recording.
+            local song_ms = tonumber(song.duration or song.dt)
+            if title_sim == 0 and target_ms and song_ms and artist_sim > 0
+                and math.abs(song_ms - target_ms) <= 2000 then
+                title_sim = 80
             end
             -- When artist name is known, require artist match so deeper probing (up to 5)
             -- never drifts onto unrelated covers with the same song title.
@@ -860,8 +886,8 @@ function Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, max_
     return ids
 end
 
-function Lyrics.pick_netease_song_id(search_data, artist_name, track_name)
-    local ids = Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, 1)
+function Lyrics.pick_netease_song_id(search_data, artist_name, track_name, duration_ms)
+    local ids = Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, 1, duration_ms)
     return ids[1]
 end
 
@@ -889,7 +915,22 @@ function Lyrics.fetch_from_netease(artist_name, track_name, opts)
         return nil, err or "network_error"
     end
 
-    local song_ids = Lyrics.rank_netease_song_ids(search_data, artist_name, track_name, max_candidates)
+    local song_ids = Lyrics.rank_netease_song_ids(
+        search_data, artist_name, track_name, max_candidates, opts.duration_ms)
+    if #song_ids == 0 and trim(artist_name) ~= "" and tonumber(opts.duration_ms) then
+        -- Title differs across languages: list the artist's songs and match by duration.
+        local artist_url = string.format("%s?s=%s&type=1&limit=%d&offset=0",
+            Lyrics.NETEASE_SEARCH_URL, Http.url_encode(trim(artist_name)), 30)
+        local artist_data = http_get(artist_url, {
+            timeout = timeout,
+            allowed_hosts = Lyrics.ALLOWED_NETEASE_HOSTS,
+            headers = headers,
+        })
+        if artist_data then
+            song_ids = Lyrics.rank_netease_song_ids(
+                artist_data, artist_name, track_name, max_candidates, opts.duration_ms)
+        end
+    end
     if #song_ids == 0 then
         return nil, "not_found"
     end
