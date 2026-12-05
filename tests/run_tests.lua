@@ -577,6 +577,17 @@ test("English credit lines like 'Vocalist: X' and AI-usage notices are filtered"
     assert_false(Lyrics.is_filtered_line("像 一阵春风吹过我的侧脸", 40))
 end)
 
+test("role words only filter credit-shaped lines, not real lyrics (弹着吉他 / 演唱会)", function()
+    assert_false(Lyrics.is_filtered_line("我弹着吉他唱给你听", 20))
+    assert_false(Lyrics.is_filtered_line("散场后的演唱会", 20))
+    assert_false(Lyrics.is_filtered_line("旧录音机里还有你的声音", 20))
+    assert_true(Lyrics.is_filtered_line("吉他 : 黄子君", 20))
+    assert_true(Lyrics.is_filtered_line("制作人：旅行团乐队", 20))
+    assert_true(Lyrics.is_filtered_line("版权所有 翻版必究", 20))
+    assert_true(Lyrics.is_filtered_line("【版权声明：未经著作权人书面许可", 20))
+    assert_true(Lyrics.is_filtered_line("混音 : 王大治@时音唱片", 20))
+end)
+
 test("LRCLIB rejects a same-titled song by an unrelated artist with wrong duration", function()
     local raw = Lyrics.pick_lrclib_entry({
         { trackName = "Song of Lost", artistName = "Love and Deepspace", duration = 61,

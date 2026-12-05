@@ -196,13 +196,19 @@ end
 -- Hard filtering & line scoring
 ----------------------------------------------------------------------
 
-local CREDIT_KEYWORDS = {
+-- Chinese role words are also common in real lyrics ("弹着吉他", "录音机", "演唱会"),
+-- so they only mark a credit line when followed by a separator ("作词 : 阿肆",
+-- "吉他：黄子君") or when they open the line ("版权所有").
+local CREDIT_ROLE_WORDS = {
     "作词", "作曲", "编曲", "制作人", "制作", "混音", "母带", "录音",
     "吉他", "贝斯", "鼓手", "键盘", "弦乐", "和声", "配唱", "监制",
     "出品", "发行", "版权", "策划", "统筹", "文案", "封面", "鸣谢",
-    "词：", "曲：", "词:", "曲:", "词/", "曲/", "编：", "编:",
     "原唱", "翻唱", "演唱", "人声", "合声", "后期", "总监",
-    "未经许可", "未经授权", "人工智能", "不得翻唱", "纯音乐", "请欣赏", "qq音乐", "网易云", "酷狗",
+}
+
+local CREDIT_KEYWORDS = {
+    "词：", "曲：", "词:", "曲:", "词/", "曲/", "编：", "编:",
+    "版权声明", "未经许可", "未经授权", "人工智能", "不得翻唱", "纯音乐", "请欣赏", "qq音乐", "网易云", "酷狗",
     "vocalist:", "keyboard:", "arrangement:", "orchestra:", "engineer:",
     "mixing/mastering", "audio editing:", "string arrangement",
     "lyrics by", "lyricist", "composed by", "composer", "arranged by",
@@ -289,6 +295,14 @@ local function is_credit_line(text, idx, meta)
     local lower = text:lower()
     for _, kw in ipairs(CREDIT_KEYWORDS) do
         if lower:find(kw, 1, true) then
+            return true
+        end
+    end
+    local has_separator = text:find("：", 1, true) or text:find(":", 1, true)
+        or text:find("/", 1, true) or text:find("／", 1, true)
+    for _, kw in ipairs(CREDIT_ROLE_WORDS) do
+        local pos = text:find(kw, 1, true)
+        if pos and (pos == 1 or has_separator) then
             return true
         end
     end
